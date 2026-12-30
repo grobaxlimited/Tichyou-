@@ -1,0 +1,1449 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { DatabaseSchema, UserEntity } from './db';
+import {
+  createSupabaseClientForToken,
+  getServerSupabaseClient,
+  getSupabaseEnvStatus,
+} from './supabase';
+import type {
+  AuditLog,
+  Category,
+  Certificate,
+  EducationLevel,
+  ExamTypeItem,
+  Examination,
+  ExaminationQuestion,
+  ExaminationResult,
+  LearningRecord,
+  NotificationItem,
+  PaymentRecord,
+  ReportRecord,
+  SubjectItem,
+  SubscriptionPlan,
+  SubscriptionRecord,
+  TutorApplication,
+  TutorLearnerConnection,
+  TutorProfile,
+  Tutorial,
+} from '../src/types';
+
+export const REQUIRED_SUPABASE_TABLES = [
+  'platform_settings',
+  'categories',
+  'subjects',
+  'exam_types',
+  'subscription_plans',
+  'profiles',
+  'tutor_applications',
+  'tutor_profiles',
+  'tutorials',
+  'subscriptions',
+  'payments',
+  'tutor_learner_connections',
+  'learning_records',
+  'examinations',
+  'examination_questions',
+  'examination_attempts',
+  'examination_results',
+  'certificates',
+  'notifications',
+  'reports',
+  'audit_logs',
+] as const;
+
+export type SupabaseTableName = (typeof REQUIRED_SUPABASE_TABLES)[number];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(val: string | undefined | null): boolean {
+  return Boolean(val && UUID_RE.test(val.trim()));
+}
+
+function nullableUuid(val: string | undefined | null): string | null {
+  return isUuid(val) ? val!.trim() : null;
+}
+
+function nullableTutorialId(val: string | undefined | null): string | null {
+  if (!val) return null;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed === 'general') return null;
+  return trimmed;
+}
+
+function normalizeUrl(raw: string | undefined): string {
+  return (raw || '')
+    .trim()
+    .replace(/^(?:VITE_|NEXT_PUBLIC_)?SUPABASE_URL\s*=\s*/i, '')
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+function normalizeSecretKey(raw: string | undefined): string {
+  return (raw || '')
+    .trim()
+    .replace(/^SUPABASE_(?:SECRET|SERVICE_ROLE)_KEY\s*=\s*/i, '')
+    .trim();
+}
+
+function getRawServerSecretKey(): string {
+  return normalizeSecretKey(
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+}
+
+export function hasServerSecretKey(): boolean {
+  return Boolean(getRawServerSecretKey() && getSupabaseEnvStatus().configured);
+}
+
+let cachedAdminClient: SupabaseClient | null = null;
+let cachedAdminFingerprint = '';
+
+/**
+ * Server-only Supabase client using SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY).
+ * Never exposed to frontend code or API responses.
+ */
+export function getServerAdminSupabaseClient(): SupabaseClient | null {
+  const status = getSupabaseEnvStatus();
+  const secretKey = getRawServerSecretKey();
+  if (!status.configured || !secretKey) {
+    cachedAdminClient = null;
+    cachedAdminFingerprint = '';
+    return null;
+  }
+
+  const url = normalizeUrl(process.env.SUPABASE_URL);
+  const fingerprint = `${url}|${secretKey.length}`;
+  if (!cachedAdminClient || cachedAdminFingerprint !== fingerprint) {
+    cachedAdminClient = createClient(url, secretKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    cachedAdminFingerprint = fingerprint;
+  }
+  return cachedAdminClient;
+}
+
+function getWriteClient(accessToken?: string): { client: SupabaseClient | null; mode: 'secret' | 'user_jwt' | 'none' } {
+  const adminClient = getServerAdminSupabaseClient();
+  if (adminClient) return { client: adminClient, mode: 'secret' };
+  if (accessToken && accessToken.split('.').length === 3) {
+    const userClient = createSupabaseClientForToken(accessToken);
+    if (userClient) return { client: userClient, mode: 'user_jwt' };
+  }
+  return { client: null, mode: 'none' };
+}
+
+export interface SupabaseSchemaStatus {
+  configured: boolean;
+  connected: boolean;
+  tablesReady: boolean;
+  existingTables: string[];
+  missingTables: string[];
+  hasServerKey: boolean;
+  storageMode: 'supabase_plus_mirror' | 'supabase_rls_plus_mirror' | 'local_atomic_mirror';
+  checkedAt: string;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+}
+
+let cachedSchemaStatus: SupabaseSchemaStatus | null = null;
+let cachedSchemaAt = 0;
+let lastSyncAt: string | null = null;
+let lastSyncError: string | null = null;
+const SCHEMA_CACHE_MS = 30_000;
+
+function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST205' || error.code === '42P01') return true;
+  const msg = (error.message || '').toLowerCase();
+  return msg.includes('could not find the table') || msg.includes('does not exist');
+}
+
+/**
+ * Probes all required Supabase tables using GET (select('id').limit(1)) — never head: true,
+ * because PostgREST can return empty 204 responses on HEAD even when a table is missing.
+ */
+export async function checkSupabaseSchemaReady(force = false): Promise<SupabaseSchemaStatus> {
+  const now = Date.now();
+  if (!force && cachedSchemaStatus && now - cachedSchemaAt < SCHEMA_CACHE_MS) {
+    return {
+      ...cachedSchemaStatus,
+      lastSyncAt,
+      lastSyncError,
+    };
+  }
+
+  const envStatus = getSupabaseEnvStatus();
+  const hasKey = hasServerSecretKey();
+  const checkedAt = new Date().toISOString();
+
+  if (!envStatus.configured) {
+    cachedSchemaStatus = {
+      configured: false,
+      connected: false,
+      tablesReady: false,
+      existingTables: [],
+      missingTables: [...REQUIRED_SUPABASE_TABLES],
+      hasServerKey: false,
+      storageMode: 'local_atomic_mirror',
+      checkedAt,
+      lastSyncAt,
+      lastSyncError: envStatus.error || 'Supabase is not configured.',
+    };
+    cachedSchemaAt = now;
+    return cachedSchemaStatus;
+  }
+
+  const client = getServerAdminSupabaseClient() || getServerSupabaseClient();
+  if (!client) {
+    cachedSchemaStatus = {
+      configured: true,
+      connected: false,
+      tablesReady: false,
+      existingTables: [],
+      missingTables: [...REQUIRED_SUPABASE_TABLES],
+      hasServerKey: hasKey,
+      storageMode: 'local_atomic_mirror',
+      checkedAt,
+      lastSyncAt,
+      lastSyncError: 'Unable to initialize Supabase client.',
+    };
+    cachedSchemaAt = now;
+    return cachedSchemaStatus;
+  }
+
+  const existingTables: string[] = [];
+  const missingTables: string[] = [];
+
+  await Promise.all(
+    REQUIRED_SUPABASE_TABLES.map(async (table) => {
+      try {
+        const { error } = await client.from(table).select('id').limit(1);
+        if (!error) {
+          existingTables.push(table);
+        } else if (isMissingTableError(error)) {
+          missingTables.push(table);
+        } else {
+          // RLS permission error (42501) or auth requirement still proves the table exists.
+          existingTables.push(table);
+        }
+      } catch {
+        missingTables.push(table);
+      }
+    })
+  );
+
+  const tablesReady = missingTables.length === 0;
+  const connected = existingTables.length > 0 || tablesReady;
+  const storageMode: SupabaseSchemaStatus['storageMode'] = tablesReady
+    ? hasKey
+      ? 'supabase_plus_mirror'
+      : 'supabase_rls_plus_mirror'
+    : 'local_atomic_mirror';
+
+  cachedSchemaStatus = {
+    configured: true,
+    connected,
+    tablesReady,
+    existingTables,
+    missingTables,
+    hasServerKey: hasKey,
+    storageMode,
+    checkedAt,
+    lastSyncAt,
+    lastSyncError,
+  };
+  cachedSchemaAt = now;
+  return cachedSchemaStatus;
+}
+
+// ==================== ROW MAPPERS (LOCAL -> SUPABASE) ====================
+
+function toSettingsRow(settings: DatabaseSchema['settings']) {
+  return {
+    id: 'global',
+    platform_name: settings.platformName,
+    slogan: settings.slogan,
+    primary_color: settings.primaryColor,
+    deep_color: settings.deepColor,
+    light_color: settings.lightColor,
+    ice_color: settings.iceColor,
+    support_email: settings.supportEmail,
+    allow_reapply_after_rejection: Boolean(settings.allowReapplyAfterRejection),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function toCategoryRow(c: Category) {
+  return {
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    education_level: c.educationLevel || null,
+    description: c.description || '',
+    icon_name: c.iconName || 'book',
+    is_popular: Boolean(c.isPopular),
+    created_at: c.createdAt,
+  };
+}
+
+function toSubjectRow(s: SubjectItem) {
+  return {
+    id: s.id,
+    name: s.name,
+    education_level: s.educationLevel || null,
+    created_at: s.createdAt,
+  };
+}
+
+function toExamTypeRow(e: ExamTypeItem) {
+  return {
+    id: e.id,
+    name: e.name,
+    full_title: e.fullTitle,
+    description: e.description || '',
+    created_at: e.createdAt,
+  };
+}
+
+function toPlanRow(p: SubscriptionPlan) {
+  return {
+    id: p.id,
+    name: p.name,
+    billing_cycle: p.billingCycle,
+    price_ngn: Math.round(Number(p.priceNgn) || 0),
+    duration_days: Math.max(1, Math.round(Number(p.durationDays) || 30)),
+    max_tutorials: Math.max(1, Math.round(Number(p.maxTutorials) || 5)),
+    features: p.features || [],
+    is_active: Boolean(p.isActive),
+    is_recommended: Boolean(p.isRecommended),
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+  };
+}
+
+function toProfileRow(u: UserEntity) {
+  return {
+    id: u.id,
+    full_name: u.fullName,
+    email: u.email.toLowerCase(),
+    phone: u.phone || null,
+    avatar_url: u.avatarUrl || null,
+    role: u.role,
+    status: u.status,
+    state: u.state || '',
+    lga: u.lga || '',
+    city: u.city || '',
+    location: u.location || [u.city, u.lga, u.state].filter(Boolean).join(', '),
+    created_at: u.createdAt,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function toTutorApplicationRow(a: TutorApplication) {
+  return {
+    id: a.id,
+    user_id: a.userId,
+    full_name: a.fullName,
+    avatar_url: a.avatarUrl || null,
+    phone: a.phone,
+    whatsapp_number: a.whatsappNumber,
+    state: a.state || '',
+    lga: a.lga || '',
+    city: a.city || '',
+    location: a.location || [a.city, a.lga, a.state].filter(Boolean).join(', '),
+    education_level: a.educationLevel || null,
+    exam_types: a.examTypes || [],
+    subjects: a.expertise || [],
+    academic_status: a.academicStatus || null,
+    portfolio_url: a.portfolioUrl || null,
+    bio: a.bio,
+    experience: a.experience || '',
+    teaching_mode: a.teachingMode,
+    status: a.status,
+    admin_note: a.adminNote || null,
+    submitted_at: a.submittedAt,
+    reviewed_at: a.reviewedAt || null,
+    reviewed_by: nullableUuid(a.reviewedBy),
+  };
+}
+
+function toTutorProfileRow(p: TutorProfile) {
+  return {
+    id: p.id,
+    user_id: p.userId,
+    full_name: p.fullName,
+    avatar_url: p.avatarUrl || null,
+    phone: p.phone,
+    whatsapp_number: p.whatsappNumber,
+    state: p.state || '',
+    lga: p.lga || '',
+    city: p.city || '',
+    location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+    education_levels: p.educationLevels || [],
+    exam_types: p.examTypes || [],
+    expertise: p.expertise || [],
+    academic_status: p.academicStatus || null,
+    portfolio_url: p.portfolioUrl || null,
+    bio: p.bio,
+    experience: p.experience || '',
+    teaching_mode: p.teachingMode,
+    status: p.status,
+    organization_name: p.organizationName || null,
+    logo_url: p.logoUrl || null,
+    signature_url: p.signatureUrl || null,
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+  };
+}
+
+function toTutorialRow(t: Tutorial) {
+  return {
+    id: t.id,
+    tutor_profile_id: t.tutorProfileId,
+    tutor_user_id: t.tutorUserId,
+    title: t.title,
+    category: t.category,
+    education_level: t.educationLevel || null,
+    exam_types: t.examTypes || [],
+    subject: t.subject || null,
+    short_description: t.shortDescription,
+    detailed_description: t.detailedDescription,
+    skills_covered: t.skillsCovered || [],
+    keywords: t.keywords || [],
+    teaching_mode: t.teachingMode,
+    state: t.state || '',
+    lga: t.lga || '',
+    city: t.city || '',
+    location: t.location || [t.city, t.lga, t.state].filter(Boolean).join(', '),
+    status: t.status,
+    admin_flag_note: t.adminFlagNote || null,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+  };
+}
+
+function toSubscriptionRow(s: SubscriptionRecord) {
+  return {
+    id: s.id,
+    tutor_user_id: s.tutorUserId,
+    tutor_profile_id: s.tutorProfileId,
+    plan_id: s.planId,
+    plan_name: s.planName || '',
+    billing_cycle: s.billingCycle || null,
+    price_ngn: Math.round(Number(s.priceNgn) || 0),
+    max_tutorials: Math.max(1, Math.round(Number(s.maxTutorials) || 5)),
+    status: s.status,
+    started_at: s.startedAt,
+    expires_at: s.expiresAt,
+    last_payment_ref: s.lastPaymentRef || null,
+    source: s.source,
+    reminders_sent: s.remindersSent || [],
+    created_at: s.createdAt,
+    updated_at: s.updatedAt,
+  };
+}
+
+function toPaymentRow(p: PaymentRecord) {
+  return {
+    id: p.id,
+    reference: p.reference,
+    tutor_user_id: p.tutorUserId,
+    plan_id: p.planId,
+    plan_name: p.planName || '',
+    amount_ngn: Math.round(Number(p.amountNgn) || 0),
+    currency: p.currency || 'NGN',
+    gateway: p.gateway,
+    status: p.status,
+    authorization_url: p.authorizationUrl || null,
+    paid_at: p.paidAt || null,
+    verified_at: p.verifiedAt || null,
+    created_at: p.createdAt,
+  };
+}
+
+function toConnectionRow(c: TutorLearnerConnection) {
+  return {
+    id: c.id,
+    tutor_user_id: c.tutorUserId,
+    tutor_profile_id: c.tutorProfileId,
+    tutor_name: c.tutorName || '',
+    learner_user_id: c.learnerUserId,
+    learner_name: c.learnerName || '',
+    learner_email: c.learnerEmail || '',
+    tutorial_id: nullableTutorialId(c.tutorialId),
+    tutorial_title: c.tutorialTitle || null,
+    initiated_by: c.initiatedBy === 'learner' ? 'learner' : 'tutor',
+    learner_message: c.learnerMessage || null,
+    status: c.status,
+    invited_at: c.invitedAt,
+    responded_at: c.respondedAt || null,
+  };
+}
+
+function toLearningRecordRow(r: LearningRecord) {
+  return {
+    id: r.id,
+    connection_id: r.connectionId,
+    tutor_user_id: r.tutorUserId,
+    tutor_profile_id: r.tutorProfileId || null,
+    tutor_name: r.tutorName || '',
+    learner_user_id: r.learnerUserId,
+    learner_name: r.learnerName || '',
+    tutorial_id: nullableTutorialId(r.tutorialId),
+    tutorial_title: r.tutorialTitle || '',
+    status: r.status,
+    completed_at: r.completedAt || null,
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+function toExaminationRow(e: Examination) {
+  return {
+    id: e.id,
+    tutor_user_id: e.tutorUserId,
+    tutor_profile_id: e.tutorProfileId || null,
+    tutor_name: e.tutorName || '',
+    learner_user_id: e.learnerUserId,
+    learner_name: e.learnerName || '',
+    learning_record_id: e.learningRecordId,
+    tutorial_id: nullableTutorialId(e.tutorialId),
+    tutorial_title: e.tutorialTitle || '',
+    title: e.title,
+    description: e.description || '',
+    pass_mark_percent: Math.round(Number(e.passMarkPercent) || 50),
+    duration_minutes: e.durationMinutes ?? null,
+    max_attempts: Math.round(Number(e.maxAttempts) || 2),
+    certificate_enabled: Boolean(e.certificateEnabled),
+    question_count: Math.round(Number(e.questionCount) || 0),
+    total_marks: Math.round(Number(e.totalMarks) || 0),
+    created_at: e.createdAt,
+    updated_at: e.updatedAt,
+  };
+}
+
+function toQuestionRow(q: ExaminationQuestion) {
+  return {
+    id: q.id,
+    examination_id: q.examinationId,
+    order_index: Math.max(1, Math.min(10, Math.round(Number(q.orderIndex) || 1))),
+    type: q.type,
+    prompt: q.prompt,
+    options: q.options || [],
+    correct_answer: q.correctAnswer || '',
+    acceptable_answers: q.acceptableAnswers || [],
+    marks: Math.max(1, Math.round(Number(q.marks) || 1)),
+  };
+}
+
+function toAttemptRow(
+  a: DatabaseSchema['examinationAttempts'][number],
+  resultMap: Map<string, ExaminationResult>
+) {
+  const res = resultMap.get(a.id);
+  return {
+    id: a.id,
+    examination_id: a.examinationId,
+    learner_user_id: a.learnerUserId,
+    attempt_number: a.attemptNumber,
+    answers: a.answers || [],
+    score: res?.score ?? 0,
+    max_score: res?.maxScore ?? 0,
+    percentage: res?.percentage ?? 0,
+    passed: res?.passed ?? false,
+    started_at: a.startedAt || null,
+    submitted_at: a.submittedAt,
+  };
+}
+
+function toResultRow(r: ExaminationResult) {
+  return {
+    id: r.id,
+    examination_id: r.examinationId,
+    examination_title: r.examinationTitle || '',
+    attempt_id: r.attemptId,
+    learner_user_id: r.learnerUserId,
+    learner_name: r.learnerName || '',
+    tutor_user_id: r.tutorUserId,
+    score: r.score,
+    max_score: r.maxScore,
+    percentage: r.percentage,
+    passed: Boolean(r.passed),
+    attempt_number: r.attemptNumber,
+    graded_at: r.gradedAt,
+  };
+}
+
+function toCertificateRow(c: Certificate) {
+  return {
+    id: c.id,
+    certificate_number: c.certificateNumber,
+    type: c.type,
+    status: c.status,
+    tutor_user_id: c.tutorUserId,
+    tutor_profile_id: c.tutorProfileId,
+    tutor_name: c.tutorName || '',
+    learner_user_id: c.learnerUserId,
+    learner_name: c.learnerName || '',
+    tutorial_id: nullableTutorialId(c.tutorialId),
+    examination_id: c.examinationId || null,
+    examination_result_id: c.examinationResultId || null,
+    tutorial_title: c.tutorialTitle,
+    certificate_title: c.certificateTitle,
+    organization_name: c.organizationName || null,
+    tutor_logo_url: c.tutorLogoUrl || null,
+    tutor_signature_url: c.tutorSignatureUrl || null,
+    description: c.description || null,
+    template: c.template || 'classic_blue',
+    issued_at: c.issuedAt,
+    revoked_at: c.revokedAt || null,
+    revoke_reason: c.revokeReason || null,
+  };
+}
+
+function toNotificationRow(n: NotificationItem) {
+  return {
+    id: n.id,
+    user_id: n.userId,
+    type: n.type,
+    title: n.title,
+    message: n.message,
+    action_route: n.actionRoute || null,
+    is_read: Boolean(n.isRead),
+    created_at: n.createdAt,
+  };
+}
+
+function toReportRow(r: ReportRecord) {
+  return {
+    id: r.id,
+    reporter_user_id: nullableUuid(r.reporterUserId),
+    reporter_name: r.reporterName || null,
+    target_type: r.targetType,
+    target_id: r.targetId,
+    target_label: r.targetLabel,
+    reason: r.reason,
+    status: r.status,
+    admin_note: r.adminNote || null,
+    created_at: r.createdAt,
+    resolved_at: r.resolvedAt || null,
+  };
+}
+
+function toAuditLogRow(a: AuditLog) {
+  return {
+    id: a.id,
+    actor_user_id: nullableUuid(a.actorUserId),
+    actor_name: a.actorName,
+    actor_role: a.actorRole,
+    action: a.action,
+    entity_type: a.entityType,
+    entity_id: a.entityId,
+    details: a.details,
+    created_at: a.createdAt,
+  };
+}
+
+// ==================== SYNC & DELETE OPERATIONS ====================
+
+export interface SupabaseSyncSummary {
+  tablesReady: boolean;
+  mode: 'secret' | 'user_jwt' | 'none';
+  syncedTables: string[];
+  errors: Array<{ table: string; message: string }>;
+}
+
+let activeSyncPromise: Promise<SupabaseSyncSummary> | null = null;
+let syncTimer: NodeJS.Timeout | null = null;
+let pendingToken: string | undefined;
+let latestDbRef: DatabaseSchema | null = null;
+
+async function upsertBatch(
+  client: SupabaseClient,
+  table: SupabaseTableName,
+  rows: Record<string, unknown>[],
+  syncedTables: string[],
+  errors: Array<{ table: string; message: string }>
+): Promise<void> {
+  if (rows.length === 0) return;
+  try {
+    const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
+    if (error) {
+      // Backwards-compatible fallback when live Postgres table has not added max_tutorials yet
+      if (
+        (error.code === 'PGRST204' || /max_tutorials/i.test(error.message || '')) &&
+        (table === 'subscription_plans' || table === 'subscriptions')
+      ) {
+        const stripped = rows.map(({ max_tutorials: _ignored, ...rest }) => rest);
+        const retry = await client.from(table).upsert(stripped, { onConflict: 'id' });
+        if (!retry.error) {
+          syncedTables.push(table);
+          return;
+        }
+      }
+      errors.push({ table, message: error.message });
+    } else {
+      syncedTables.push(table);
+    }
+  } catch (err) {
+    errors.push({
+      table,
+      message: err instanceof Error ? err.message : 'Unexpected upsert failure.',
+    });
+  }
+}
+
+/**
+ * Safely upserts local database state into Supabase PostgreSQL in strict foreign-key order.
+ * Never throws or wipes local data. When tables are not yet created, exits cleanly.
+ */
+export async function syncDatabaseToSupabase(
+  db: DatabaseSchema,
+  accessToken?: string
+): Promise<SupabaseSyncSummary> {
+  const { client, mode } = getWriteClient(accessToken);
+  if (!client) {
+    return {
+      tablesReady: false,
+      mode: 'none',
+      syncedTables: [],
+      errors: [],
+    };
+  }
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) {
+    return {
+      tablesReady: false,
+      mode,
+      syncedTables: [],
+      errors: status.missingTables.length
+        ? [{ table: 'schema', message: `Missing tables: ${status.missingTables.slice(0, 5).join(', ')}${status.missingTables.length > 5 ? '…' : ''}. Run supabase/schema.sql in Supabase SQL Editor.` }]
+        : [],
+    };
+  }
+
+  const syncedTables: string[] = [];
+  const errors: Array<{ table: string; message: string }> = [];
+
+  const validTutorialIds = new Set(db.tutorials.map((t) => t.id));
+  const sanitizeTutRef = (id?: string | null): string | null => {
+    const cleaned = nullableTutorialId(id);
+    if (!cleaned || !validTutorialIds.has(cleaned)) return null;
+    return cleaned;
+  };
+
+  // 1. Reference & configuration tables
+  await upsertBatch(client, 'platform_settings', [toSettingsRow(db.settings)], syncedTables, errors);
+  await upsertBatch(client, 'categories', db.categories.map(toCategoryRow), syncedTables, errors);
+  await upsertBatch(client, 'subjects', (db.subjects || []).map(toSubjectRow), syncedTables, errors);
+  await upsertBatch(client, 'exam_types', (db.examTypes || []).map(toExamTypeRow), syncedTables, errors);
+  await upsertBatch(client, 'subscription_plans', db.subscriptionPlans.map(toPlanRow), syncedTables, errors);
+
+  // 2. Users & profiles (only UUID IDs matching auth.users)
+  const uuidUsers = db.users.filter((u) => isUuid(u.id));
+  const validUserIds = new Set(uuidUsers.map((u) => u.id));
+  await upsertBatch(client, 'profiles', uuidUsers.map(toProfileRow), syncedTables, errors);
+
+  // 3. Tutor applications & profiles
+  await upsertBatch(
+    client,
+    'tutor_applications',
+    db.tutorApplications.filter((a) => validUserIds.has(a.userId)).map(toTutorApplicationRow),
+    syncedTables,
+    errors
+  );
+  const validTutorProfiles = db.tutorProfiles.filter((p) => validUserIds.has(p.userId));
+  const validProfileIds = new Set(validTutorProfiles.map((p) => p.id));
+  await upsertBatch(
+    client,
+    'tutor_profiles',
+    validTutorProfiles.map(toTutorProfileRow),
+    syncedTables,
+    errors
+  );
+
+  // 4. Tutorials
+  await upsertBatch(
+    client,
+    'tutorials',
+    db.tutorials
+      .filter((t) => validUserIds.has(t.tutorUserId) && validProfileIds.has(t.tutorProfileId))
+      .map(toTutorialRow),
+    syncedTables,
+    errors
+  );
+
+  // 5. Subscriptions & payments
+  const validPlanIds = new Set(db.subscriptionPlans.map((p) => p.id));
+  await upsertBatch(
+    client,
+    'subscriptions',
+    db.subscriptions
+      .filter(
+        (s) =>
+          validUserIds.has(s.tutorUserId) &&
+          validProfileIds.has(s.tutorProfileId) &&
+          validPlanIds.has(s.planId)
+      )
+      .map(toSubscriptionRow),
+    syncedTables,
+    errors
+  );
+  await upsertBatch(
+    client,
+    'payments',
+    db.payments
+      .filter((p) => validUserIds.has(p.tutorUserId) && validPlanIds.has(p.planId))
+      .map(toPaymentRow),
+    syncedTables,
+    errors
+  );
+
+  // 6. Connections & learning records
+  const validConns = db.tutorLearnerConnections.filter(
+    (c) =>
+      validUserIds.has(c.tutorUserId) &&
+      validUserIds.has(c.learnerUserId) &&
+      validProfileIds.has(c.tutorProfileId)
+  );
+  const validConnIds = new Set(validConns.map((c) => c.id));
+  await upsertBatch(
+    client,
+    'tutor_learner_connections',
+    validConns.map((c) => ({ ...toConnectionRow(c), tutorial_id: sanitizeTutRef(c.tutorialId) })),
+    syncedTables,
+    errors
+  );
+
+  const validRecords = db.learningRecords.filter(
+    (r) =>
+      validConnIds.has(r.connectionId) &&
+      validUserIds.has(r.tutorUserId) &&
+      validUserIds.has(r.learnerUserId)
+  );
+  const validRecordIds = new Set(validRecords.map((r) => r.id));
+  await upsertBatch(
+    client,
+    'learning_records',
+    validRecords.map((r) => ({ ...toLearningRecordRow(r), tutorial_id: sanitizeTutRef(r.tutorialId) })),
+    syncedTables,
+    errors
+  );
+
+  // 7. Examinations, questions, attempts & results
+  const validExams = db.examinations.filter(
+    (e) =>
+      validUserIds.has(e.tutorUserId) &&
+      validUserIds.has(e.learnerUserId) &&
+      validRecordIds.has(e.learningRecordId)
+  );
+  const validExamIds = new Set(validExams.map((e) => e.id));
+  await upsertBatch(
+    client,
+    'examinations',
+    validExams.map((e) => ({ ...toExaminationRow(e), tutorial_id: sanitizeTutRef(e.tutorialId) })),
+    syncedTables,
+    errors
+  );
+  await upsertBatch(
+    client,
+    'examination_questions',
+    db.examinationQuestions.filter((q) => validExamIds.has(q.examinationId)).map(toQuestionRow),
+    syncedTables,
+    errors
+  );
+
+  const resultByAttemptId = new Map(db.examinationResults.map((r) => [r.attemptId, r]));
+  const validAttempts = db.examinationAttempts.filter(
+    (a) => validExamIds.has(a.examinationId) && validUserIds.has(a.learnerUserId)
+  );
+  const validAttemptIds = new Set(validAttempts.map((a) => a.id));
+  await upsertBatch(
+    client,
+    'examination_attempts',
+    validAttempts.map((a) => toAttemptRow(a, resultByAttemptId)),
+    syncedTables,
+    errors
+  );
+  const validResults = db.examinationResults.filter(
+    (r) =>
+      validExamIds.has(r.examinationId) &&
+      validAttemptIds.has(r.attemptId) &&
+      validUserIds.has(r.learnerUserId) &&
+      validUserIds.has(r.tutorUserId)
+  );
+  const validResultIds = new Set(validResults.map((r) => r.id));
+  await upsertBatch(
+    client,
+    'examination_results',
+    validResults.map(toResultRow),
+    syncedTables,
+    errors
+  );
+
+  // 8. Certificates, notifications, reports & audit logs
+  await upsertBatch(
+    client,
+    'certificates',
+    db.certificates
+      .filter(
+        (c) =>
+          validUserIds.has(c.tutorUserId) &&
+          validUserIds.has(c.learnerUserId) &&
+          validProfileIds.has(c.tutorProfileId)
+      )
+      .map((c) => ({
+        ...toCertificateRow(c),
+        tutorial_id: sanitizeTutRef(c.tutorialId),
+        examination_id: c.examinationId && validExamIds.has(c.examinationId) ? c.examinationId : null,
+        examination_result_id:
+          c.examinationResultId && validResultIds.has(c.examinationResultId) ? c.examinationResultId : null,
+      })),
+    syncedTables,
+    errors
+  );
+  await upsertBatch(
+    client,
+    'notifications',
+    db.notifications.filter((n) => validUserIds.has(n.userId)).map(toNotificationRow),
+    syncedTables,
+    errors
+  );
+  await upsertBatch(client, 'reports', db.reports.map(toReportRow), syncedTables, errors);
+  await upsertBatch(client, 'audit_logs', db.auditLogs.map(toAuditLogRow), syncedTables, errors);
+
+  if (syncedTables.length > 0) {
+    lastSyncAt = new Date().toISOString();
+  }
+  if (errors.length === 0) {
+    lastSyncError = null;
+  } else {
+    lastSyncError = `${errors[0].table}: ${errors[0].message}`;
+  }
+
+  return {
+    tablesReady: true,
+    mode,
+    syncedTables,
+    errors,
+  };
+}
+
+export function scheduleSupabaseSync(db: DatabaseSchema, accessToken?: string): void {
+  latestDbRef = db;
+  if (accessToken) pendingToken = accessToken;
+
+  // Skip scheduling when neither server secret key nor a user JWT is available
+  if (!hasServerSecretKey() && !pendingToken) return;
+
+  if (syncTimer) return;
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    const snap = latestDbRef;
+    const tok = pendingToken;
+    pendingToken = undefined;
+    if (!snap) return;
+
+    if (activeSyncPromise) {
+      activeSyncPromise.finally(() => {
+        if (latestDbRef) scheduleSupabaseSync(latestDbRef, tok);
+      });
+      return;
+    }
+
+    activeSyncPromise = syncDatabaseToSupabase(snap, tok)
+      .catch(() => ({ tablesReady: false, mode: 'none' as const, syncedTables: [], errors: [] }))
+      .finally(() => {
+        activeSyncPromise = null;
+      });
+  }, 400);
+  syncTimer.unref?.();
+}
+
+export async function deleteSupabaseRow(
+  table: SupabaseTableName,
+  id: string,
+  accessToken?: string
+): Promise<boolean> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return false;
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
+
+  try {
+    const { error } = await client.from(table).delete().eq('id', id);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+// ==================== HYDRATION (SUPABASE -> LOCAL MIRROR ON BOOT) ====================
+
+function mergeById<T extends { id: string }>(localItems: T[], remoteItems: T[]): number {
+  const byId = new Map<string, T>();
+  for (const item of localItems) byId.set(item.id, item);
+  let changed = 0;
+  for (const remote of remoteItems) {
+    if (!byId.has(remote.id)) {
+      localItems.push(remote);
+      byId.set(remote.id, remote);
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+/**
+ * When SUPABASE_SECRET_KEY is configured and Supabase tables exist, merges remote rows
+ * into the local mirror on startup so data persists seamlessly across container restarts
+ * without erasing any local rows that have not been pushed yet.
+ */
+export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promise<{ hydrated: boolean; mergedCount: number }> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return { hydrated: false, mergedCount: 0 };
+
+  const status = await checkSupabaseSchemaReady(true);
+  if (!status.tablesReady) return { hydrated: false, mergedCount: 0 };
+
+  let mergedCount = 0;
+
+  try {
+    const [profilesRes, appsRes, tutorProfilesRes, tutorialsRes, subsRes, payRes, connsRes, recsRes, examsRes, qsRes, attemptsRes, resultsRes, certsRes, notifsRes, catsRes, subjRes, examTypesRes, plansRes, reportsRes, auditRes] =
+      await Promise.all([
+        adminClient.from('profiles').select('*'),
+        adminClient.from('tutor_applications').select('*'),
+        adminClient.from('tutor_profiles').select('*'),
+        adminClient.from('tutorials').select('*'),
+        adminClient.from('subscriptions').select('*'),
+        adminClient.from('payments').select('*'),
+        adminClient.from('tutor_learner_connections').select('*'),
+        adminClient.from('learning_records').select('*'),
+        adminClient.from('examinations').select('*'),
+        adminClient.from('examination_questions').select('*'),
+        adminClient.from('examination_attempts').select('*'),
+        adminClient.from('examination_results').select('*'),
+        adminClient.from('certificates').select('*'),
+        adminClient.from('notifications').select('*'),
+        adminClient.from('categories').select('*'),
+        adminClient.from('subjects').select('*'),
+        adminClient.from('exam_types').select('*'),
+        adminClient.from('subscription_plans').select('*'),
+        adminClient.from('reports').select('*'),
+        adminClient.from('audit_logs').select('*'),
+      ]);
+
+    if (catsRes.data) {
+      mergedCount += mergeById(
+        db.categories,
+        catsRes.data.map((c) => ({
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          educationLevel: c.education_level || undefined,
+          description: c.description || '',
+          iconName: c.icon_name || 'book',
+          isPopular: Boolean(c.is_popular),
+          createdAt: c.created_at,
+        }))
+      );
+    }
+    if (subjRes.data) {
+      mergedCount += mergeById(
+        db.subjects,
+        subjRes.data.map((s) => ({
+          id: s.id,
+          name: s.name,
+          educationLevel: (s.education_level || 'secondary_school') as EducationLevel,
+          createdAt: s.created_at,
+        }))
+      );
+    }
+    if (examTypesRes.data) {
+      mergedCount += mergeById(
+        db.examTypes,
+        examTypesRes.data.map((e) => ({
+          id: e.id,
+          name: e.name,
+          fullTitle: e.full_title,
+          description: e.description || '',
+          createdAt: e.created_at,
+        }))
+      );
+    }
+    if (plansRes.data) {
+      mergedCount += mergeById(
+        db.subscriptionPlans,
+        plansRes.data.map((p) => ({
+          id: p.id,
+          name: p.name,
+          billingCycle: p.billing_cycle,
+          priceNgn: p.price_ngn,
+          durationDays: p.duration_days,
+          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : (p.id === 'plan_pro' ? 10 : 5),
+          features: p.features || [],
+          isActive: Boolean(p.is_active),
+          isRecommended: Boolean(p.is_recommended),
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        }))
+      );
+    }
+    if (profilesRes.data) {
+      mergedCount += mergeById(
+        db.users,
+        profilesRes.data.map((u) => ({
+          id: u.id,
+          fullName: u.full_name,
+          email: u.email,
+          passwordHash: 'supabase-auth',
+          role: u.role,
+          status: u.status,
+          avatarUrl: u.avatar_url || undefined,
+          phone: u.phone || undefined,
+          state: u.state || undefined,
+          lga: u.lga || undefined,
+          city: u.city || undefined,
+          location: u.location || undefined,
+          createdAt: u.created_at,
+        }))
+      );
+    }
+    if (appsRes.data) {
+      mergedCount += mergeById(
+        db.tutorApplications,
+        appsRes.data.map((a) => ({
+          id: a.id,
+          userId: a.user_id,
+          fullName: a.full_name,
+          avatarUrl: a.avatar_url || undefined,
+          phone: a.phone,
+          whatsappNumber: a.whatsapp_number,
+          state: a.state || undefined,
+          lga: a.lga || undefined,
+          city: a.city || undefined,
+          location: a.location || [a.city, a.lga, a.state].filter(Boolean).join(', '),
+          educationLevel: a.education_level || undefined,
+          examTypes: a.exam_types || [],
+          academicStatus: a.academic_status || undefined,
+          portfolioUrl: a.portfolio_url || undefined,
+          bio: a.bio,
+          experience: a.experience || '',
+          expertise: a.subjects || [],
+          teachingMode: a.teaching_mode,
+          status: a.status,
+          adminNote: a.admin_note || undefined,
+          submittedAt: a.submitted_at,
+          reviewedAt: a.reviewed_at || undefined,
+          reviewedBy: a.reviewed_by || undefined,
+        }))
+      );
+    }
+    if (tutorProfilesRes.data) {
+      mergedCount += mergeById(
+        db.tutorProfiles,
+        tutorProfilesRes.data.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url || undefined,
+          phone: p.phone,
+          whatsappNumber: p.whatsapp_number,
+          state: p.state || undefined,
+          lga: p.lga || undefined,
+          city: p.city || undefined,
+          location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+          educationLevels: p.education_levels || [],
+          examTypes: p.exam_types || [],
+          expertise: p.expertise || [],
+          academicStatus: p.academic_status || undefined,
+          portfolioUrl: p.portfolio_url || undefined,
+          bio: p.bio,
+          experience: p.experience || '',
+          teachingMode: p.teaching_mode,
+          status: p.status,
+          organizationName: p.organization_name || undefined,
+          logoUrl: p.logo_url || undefined,
+          signatureUrl: p.signature_url || undefined,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        }))
+      );
+    }
+    if (tutorialsRes.data) {
+      mergedCount += mergeById(
+        db.tutorials,
+        tutorialsRes.data.map((t) => ({
+          id: t.id,
+          tutorProfileId: t.tutor_profile_id,
+          tutorUserId: t.tutor_user_id,
+          title: t.title,
+          category: t.category,
+          educationLevel: t.education_level || undefined,
+          examTypes: t.exam_types || [],
+          subject: t.subject || undefined,
+          shortDescription: t.short_description,
+          detailedDescription: t.detailed_description,
+          skillsCovered: t.skills_covered || [],
+          keywords: t.keywords || [],
+          teachingMode: t.teaching_mode,
+          state: t.state || undefined,
+          lga: t.lga || undefined,
+          city: t.city || undefined,
+          location: t.location || [t.city, t.lga, t.state].filter(Boolean).join(', '),
+          status: t.status,
+          adminFlagNote: t.admin_flag_note || undefined,
+          createdAt: t.created_at,
+          updatedAt: t.updated_at,
+        }))
+      );
+    }
+    if (subsRes.data) {
+      mergedCount += mergeById(
+        db.subscriptions,
+        subsRes.data.map((s) => ({
+          id: s.id,
+          tutorUserId: s.tutor_user_id,
+          tutorProfileId: s.tutor_profile_id,
+          planId: s.plan_id,
+          planName: s.plan_name || '',
+          billingCycle: s.billing_cycle || 'monthly',
+          priceNgn: s.price_ngn,
+          maxTutorials: typeof s.max_tutorials === 'number' && s.max_tutorials >= 1 ? s.max_tutorials : undefined,
+          status: s.status,
+          startedAt: s.started_at,
+          expiresAt: s.expires_at,
+          lastPaymentRef: s.last_payment_ref || undefined,
+          source: s.source,
+          remindersSent: s.reminders_sent || [],
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        }))
+      );
+    }
+    if (payRes.data) {
+      mergedCount += mergeById(
+        db.payments,
+        payRes.data.map((p) => ({
+          id: p.id,
+          reference: p.reference,
+          tutorUserId: p.tutor_user_id,
+          planId: p.plan_id,
+          planName: p.plan_name || '',
+          amountNgn: p.amount_ngn,
+          currency: 'NGN' as const,
+          gateway: p.gateway,
+          status: p.status,
+          authorizationUrl: p.authorization_url || undefined,
+          paidAt: p.paid_at || undefined,
+          verifiedAt: p.verified_at || undefined,
+          createdAt: p.created_at,
+        }))
+      );
+    }
+    if (connsRes.data) {
+      mergedCount += mergeById(
+        db.tutorLearnerConnections,
+        connsRes.data.map((c) => ({
+          id: c.id,
+          tutorUserId: c.tutor_user_id,
+          tutorProfileId: c.tutor_profile_id,
+          tutorName: c.tutor_name || '',
+          learnerUserId: c.learner_user_id,
+          learnerName: c.learner_name || '',
+          learnerEmail: c.learner_email || '',
+          tutorialId: c.tutorial_id || undefined,
+          tutorialTitle: c.tutorial_title || undefined,
+          initiatedBy: c.initiated_by === 'learner' ? 'learner' : 'tutor',
+          learnerMessage: c.learner_message || undefined,
+          status: c.status,
+          invitedAt: c.invited_at,
+          respondedAt: c.responded_at || undefined,
+        }))
+      );
+    }
+    if (recsRes.data) {
+      mergedCount += mergeById(
+        db.learningRecords,
+        recsRes.data.map((r) => ({
+          id: r.id,
+          connectionId: r.connection_id,
+          tutorUserId: r.tutor_user_id,
+          tutorProfileId: r.tutor_profile_id || '',
+          tutorName: r.tutor_name || '',
+          learnerUserId: r.learner_user_id,
+          learnerName: r.learner_name || '',
+          tutorialId: r.tutorial_id || 'general',
+          tutorialTitle: r.tutorial_title || '',
+          status: r.status,
+          completedAt: r.completed_at || undefined,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }))
+      );
+    }
+    if (examsRes.data) {
+      mergedCount += mergeById(
+        db.examinations,
+        examsRes.data.map((e) => ({
+          id: e.id,
+          tutorUserId: e.tutor_user_id,
+          tutorProfileId: e.tutor_profile_id || '',
+          tutorName: e.tutor_name || '',
+          tutorialId: e.tutorial_id || 'general',
+          tutorialTitle: e.tutorial_title || '',
+          learningRecordId: e.learning_record_id,
+          learnerUserId: e.learner_user_id,
+          learnerName: e.learner_name || '',
+          title: e.title,
+          description: e.description || '',
+          passMarkPercent: e.pass_mark_percent,
+          durationMinutes: e.duration_minutes || undefined,
+          maxAttempts: e.max_attempts,
+          certificateEnabled: Boolean(e.certificate_enabled),
+          questionCount: e.question_count || 0,
+          totalMarks: e.total_marks || 0,
+          createdAt: e.created_at,
+          updatedAt: e.updated_at,
+        }))
+      );
+    }
+    if (qsRes.data) {
+      mergedCount += mergeById(
+        db.examinationQuestions,
+        qsRes.data.map((q) => ({
+          id: q.id,
+          examinationId: q.examination_id,
+          orderIndex: q.order_index,
+          type: q.type,
+          prompt: q.prompt,
+          options: q.options || [],
+          correctAnswer: q.correct_answer,
+          acceptableAnswers: q.acceptable_answers || [],
+          marks: q.marks,
+        }))
+      );
+    }
+    if (attemptsRes.data) {
+      mergedCount += mergeById(
+        db.examinationAttempts,
+        attemptsRes.data.map((a) => ({
+          id: a.id,
+          examinationId: a.examination_id,
+          learnerUserId: a.learner_user_id,
+          attemptNumber: a.attempt_number,
+          answers: Array.isArray(a.answers) ? a.answers : [],
+          startedAt: a.started_at || a.submitted_at,
+          submittedAt: a.submitted_at,
+        }))
+      );
+    }
+    if (resultsRes.data) {
+      mergedCount += mergeById(
+        db.examinationResults,
+        resultsRes.data.map((r) => ({
+          id: r.id,
+          examinationId: r.examination_id,
+          examinationTitle: r.examination_title || '',
+          attemptId: r.attempt_id,
+          learnerUserId: r.learner_user_id,
+          learnerName: r.learner_name || '',
+          tutorUserId: r.tutor_user_id,
+          score: r.score,
+          maxScore: r.max_score,
+          percentage: r.percentage,
+          passed: Boolean(r.passed),
+          attemptNumber: r.attempt_number,
+          gradedAt: r.graded_at,
+        }))
+      );
+    }
+    if (certsRes.data) {
+      mergedCount += mergeById(
+        db.certificates,
+        certsRes.data.map((c) => ({
+          id: c.id,
+          certificateNumber: c.certificate_number,
+          type: c.type,
+          status: c.status,
+          tutorUserId: c.tutor_user_id,
+          tutorProfileId: c.tutor_profile_id,
+          tutorName: c.tutor_name || '',
+          organizationName: c.organization_name || undefined,
+          tutorLogoUrl: c.tutor_logo_url || undefined,
+          tutorSignatureUrl: c.tutor_signature_url || undefined,
+          learnerUserId: c.learner_user_id,
+          learnerName: c.learner_name || '',
+          tutorialId: c.tutorial_id || undefined,
+          tutorialTitle: c.tutorial_title,
+          certificateTitle: c.certificate_title,
+          description: c.description || undefined,
+          template: (c.template || 'classic_blue') as Certificate['template'],
+          examinationId: c.examination_id || undefined,
+          examinationResultId: c.examination_result_id || undefined,
+          issuedAt: c.issued_at,
+          revokedAt: c.revoked_at || undefined,
+          revokeReason: c.revoke_reason || undefined,
+        }))
+      );
+    }
+    if (notifsRes.data) {
+      mergedCount += mergeById(
+        db.notifications,
+        notifsRes.data.map((n) => ({
+          id: n.id,
+          userId: n.user_id,
+          type: n.type,
+          title: n.title,
+          message: n.message,
+          isRead: Boolean(n.is_read),
+          actionRoute: n.action_route || undefined,
+          createdAt: n.created_at,
+        }))
+      );
+    }
+    if (reportsRes.data) {
+      mergedCount += mergeById(
+        db.reports,
+        reportsRes.data.map((r) => ({
+          id: r.id,
+          reporterUserId: r.reporter_user_id || undefined,
+          reporterName: r.reporter_name || undefined,
+          targetType: r.target_type,
+          targetId: r.target_id,
+          targetLabel: r.target_label,
+          reason: r.reason,
+          status: r.status,
+          adminNote: r.admin_note || undefined,
+          createdAt: r.created_at,
+          resolvedAt: r.resolved_at || undefined,
+        }))
+      );
+    }
+    if (auditRes.data) {
+      mergedCount += mergeById(
+        db.auditLogs,
+        auditRes.data.map((a) => ({
+          id: a.id,
+          actorUserId: a.actor_user_id || '',
+          actorName: a.actor_name,
+          actorRole: a.actor_role,
+          action: a.action,
+          entityType: a.entity_type,
+          entityId: a.entity_id,
+          details: a.details,
+          createdAt: a.created_at,
+        }))
+      );
+    }
+
+    return { hydrated: true, mergedCount };
+  } catch {
+    return { hydrated: false, mergedCount: 0 };
+  }
+}

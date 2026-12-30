@@ -167,6 +167,7 @@ export interface SubscriptionPlan {
   billingCycle: BillingCycle;
   priceNgn: number;
   durationDays: number;
+  maxTutorials?: number;
   features: string[];
   isActive: boolean;
   isRecommended?: boolean;
@@ -182,6 +183,7 @@ export interface SubscriptionRecord {
   planName: string;
   billingCycle: BillingCycle;
   priceNgn: number;
+  maxTutorials?: number;
   status: SubscriptionStatus;
   startedAt: string;
   expiresAt: string;
@@ -218,6 +220,8 @@ export interface TutorLearnerConnection {
   learnerEmail: string;
   tutorialId?: string;
   tutorialTitle?: string;
+  initiatedBy?: 'tutor' | 'learner';
+  learnerMessage?: string;
   status: ConnectionStatus;
   invitedAt: string;
   respondedAt?: string;

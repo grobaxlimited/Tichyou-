@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Briefcase,
   Calculator,
   Camera,
+  CheckCircle2,
   Code2,
   FlaskConical,
   Globe,
@@ -16,7 +17,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { apiRequest, fileToDataUrl } from '../../lib/api';
+import { apiRequest, compressImageToDataUrl } from '../../lib/api';
 
 export function BrandLogo({
   size = 'md',
@@ -99,6 +100,11 @@ export function Avatar({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const sizes: Record<string, string> = {
     xs: 'w-7 h-7 text-[11px]',
     sm: 'w-9 h-9 text-xs',
@@ -162,38 +168,57 @@ export function ImageUploadField({
 }: {
   label: string;
   value?: string;
-  onChange: (url: string) => void;
+  onChange: (url: string) => void | Promise<void>;
   helper?: string;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState('');
+  const [savedNote, setSavedNote] = useState('');
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErr('');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    setSavedNote('');
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
       setErr('Please choose a PNG, JPEG, or WebP image.');
+      if (inputRef.current) inputRef.current.value = '';
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setErr('Image must be smaller than 2 MB.');
+    if (file.size > 15 * 1024 * 1024) {
+      setErr('Image must be smaller than 15 MB.');
+      if (inputRef.current) inputRef.current.value = '';
       return;
     }
     setUploading(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
+      const dataUrl = await compressImageToDataUrl(file, 1024, 0.84);
       const res = await apiRequest<{ url: string }>('/api/uploads/image', {
         method: 'POST',
         body: JSON.stringify({ dataUrl }),
       });
-      onChange(res.url);
+      await onChange(res.url);
+      setSavedNote('Photo uploaded and saved.');
     } catch (error: any) {
-      setErr(error?.message || 'Upload failed.');
+      setErr(error?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+
+  const handleRemove = async () => {
+    setErr('');
+    setSavedNote('');
+    setUploading(true);
+    try {
+      await onChange('');
+    } catch (error: any) {
+      setErr(error?.message || 'Could not remove photo.');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -225,15 +250,16 @@ export function ImageUploadField({
             type="button"
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#F1F6FF] text-[#0B47A1] hover:bg-[#DCEAFE] transition-colors disabled:opacity-60"
+            className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#F1F6FF] text-[#0B47A1] hover:bg-[#DCEAFE] transition-colors disabled:opacity-60 cursor-pointer"
           >
             {uploading ? 'Uploading...' : value ? 'Change Image' : 'Upload Image'}
           </button>
           {value && (
             <button
               type="button"
-              onClick={() => onChange('')}
-              className="px-3 py-2 rounded-lg text-sm font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F3F5F8]"
+              disabled={uploading}
+              onClick={handleRemove}
+              className="px-3 py-2 rounded-lg text-sm font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F3F5F8] disabled:opacity-60 cursor-pointer"
             >
               Remove
             </button>
@@ -241,6 +267,11 @@ export function ImageUploadField({
         </div>
       </div>
       {helper && <p className="text-xs text-[#64748B] mt-1">{helper}</p>}
+      {savedNote && (
+        <p className="text-xs text-[#0B47A1] mt-1 inline-flex items-center gap-1 font-medium">
+          <CheckCircle2 className="w-3.5 h-3.5" /> {savedNote}
+        </p>
+      )}
       {err && <p className="text-xs text-[#B91C1C] mt-1">{err}</p>}
     </div>
   );
@@ -297,12 +328,12 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="text-center py-12 px-6 bg-[#F3F5F8]/60 rounded-2xl border border-[#E2E8F0]">
-      <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F1F6FF] text-[#1769E8] flex items-center justify-center mb-3">
+    <div className="text-center py-12 px-6 bg-[#F3F5F8]/60 dark:bg-transparent rounded-2xl border border-[#E2E8F0] dark:border-[#243350]">
+      <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F1F6FF] dark:bg-[#111A2E]/80 border border-transparent dark:border-[#243350] text-[#1769E8] dark:text-[#60A5FA] flex items-center justify-center mb-3">
         {icon}
       </div>
-      <h3 className="text-base font-bold text-[#172B4D]">{title}</h3>
-      <p className="text-sm text-[#5A6B85] mt-1 max-w-md mx-auto">{description}</p>
+      <h3 className="text-base font-bold text-[#172B4D] dark:text-[#EDF2FA]">{title}</h3>
+      <p className="text-sm text-[#5A6B85] dark:text-[#93A7C4] mt-1 max-w-md mx-auto">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

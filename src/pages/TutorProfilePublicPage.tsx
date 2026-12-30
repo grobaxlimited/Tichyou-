@@ -4,6 +4,7 @@ import { useApp } from '../context/AuthContext';
 import { apiRequest, buildWhatsAppLink, formatTeachingMode } from '../lib/api';
 import type { PublicTutorProfileView } from '../types';
 import { Avatar, EmptyState } from '../components/ui/Primitives';
+import { BookingRequestButton, recordWhatsAppBookingRequest } from '../components/BookingRequestButton';
 import {
   formatAcademicLevelLabel,
   formatPublicLocationLine,
@@ -12,7 +13,7 @@ import {
 import { applySeoMetadata, buildCanonicalUrl } from '../lib/seo';
 
 export function TutorProfilePublicPage({ profileId }: { profileId: string }) {
-  const { navigate } = useApp();
+  const { user, navigate, toast } = useApp();
   const [data, setData] = useState<PublicTutorProfileView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -223,12 +224,29 @@ export function TutorProfilePublicPage({ profileId }: { profileId: string }) {
           </div>
         )}
 
-        <div className="mt-7">
+        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <BookingRequestButton
+            tutorProfileId={profile.id}
+            tutorUserId={profile.userId}
+            tutorName={profile.fullName}
+            returnPath={`/tutors/${profile.id}`}
+            label="Book / Request Lessons"
+            className="py-4 rounded-2xl text-base font-bold"
+          />
           <a
             href={buildWhatsAppLink(profile.whatsappNumber)}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#1769E8] text-white text-base font-bold hover:bg-[#0B47A1] transition-colors"
+            onClick={() => {
+              void recordWhatsAppBookingRequest({
+                user,
+                tutorProfileId: profile.id,
+                tutorUserId: profile.userId,
+                tutorName: profile.fullName,
+                toast,
+              });
+            }}
+            className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#F1F6FF] border border-[#BFDBFE] text-[#0B47A1] text-base font-bold hover:bg-[#DCEAFE] transition-colors"
           >
             <MessageCircle className="w-5 h-5" />
             Contact Tutor on WhatsApp

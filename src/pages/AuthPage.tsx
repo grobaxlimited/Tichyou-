@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react';
 import { useApp } from '../context/AuthContext';
 import { BrandLogo } from '../components/ui/Primitives';
@@ -31,6 +31,7 @@ export function AuthPage({
   nextRoute?: string;
 }) {
   const {
+    user,
     login,
     register,
     requestPasswordReset,
@@ -41,6 +42,18 @@ export function AuthPage({
   } = useApp();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
+
+  // Never show sign-in / sign-up forms to a user who is already logged in
+  useEffect(() => {
+    if (!user) return;
+    if (mode === 'login' || mode === 'register') {
+      if (user.role === 'admin') {
+        navigate(nextRoute && nextRoute.startsWith('/admin') ? nextRoute : '/admin');
+      } else {
+        navigate(nextRoute && !nextRoute.startsWith('/admin') ? nextRoute : '/profile');
+      }
+    }
+  }, [user, mode, nextRoute, navigate]);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

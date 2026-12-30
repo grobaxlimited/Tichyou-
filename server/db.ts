@@ -122,15 +122,16 @@ function createSeedDatabase(): DatabaseSchema {
 
   const subscriptionPlans: SubscriptionPlan[] = [
     {
-      id: 'plan_monthly',
-      name: 'Monthly',
+      id: 'plan_starter',
+      name: 'Starter',
       billingCycle: 'monthly',
       priceNgn: 2000,
       durationDays: 30,
+      maxTutorials: 5,
       features: [
-        'Publish unlimited tutorials',
+        'List up to 5 different tutorials in 30 days',
         'Public tutor profile & WhatsApp link',
-        'Connect learners & mark completions',
+        'Approve learners & mark tutoring done',
         'Create exams & issue certificates',
       ],
       isActive: true,
@@ -139,381 +140,37 @@ function createSeedDatabase(): DatabaseSchema {
       updatedAt: daysAgo(90),
     },
     {
-      id: 'plan_quarterly',
-      name: 'Quarterly',
-      billingCycle: 'quarterly',
-      priceNgn: 5000,
-      durationDays: 90,
+      id: 'plan_pro',
+      name: 'Pro',
+      billingCycle: 'monthly',
+      priceNgn: 4000,
+      durationDays: 30,
+      maxTutorials: 10,
       features: [
-        'Publish unlimited tutorials',
-        'Save ₦1,000 compared to monthly',
-        'Connect learners & mark completions',
+        'List up to 10 different tutorials in 30 days',
+        'Public tutor profile & WhatsApp link',
+        'Approve learners & mark tutoring done',
         'Create exams & issue certificates',
+        'Priority listing visibility',
       ],
       isActive: true,
       isRecommended: true,
       createdAt: daysAgo(90),
       updatedAt: daysAgo(90),
     },
-    {
-      id: 'plan_annual',
-      name: 'Annual',
-      billingCycle: 'annual',
-      priceNgn: 18000,
-      durationDays: 365,
-      features: [
-        'Publish unlimited tutorials',
-        'Save ₦6,000 every year',
-        'Connect learners & mark completions',
-        'Priority listing support',
-      ],
-      isActive: true,
-      isRecommended: false,
-      createdAt: daysAgo(90),
-      updatedAt: daysAgo(90),
-    },
   ];
 
-  const seedTutors = [
-    {
-      userId: 'usr_seed_adewale',
-      profileId: 'tprof_adewale',
-      appId: 'tapp_adewale',
-      fullName: 'Mr. Adewale James',
-      email: 'adewale.james@grobaax.demo',
-      phone: '+2348034561122',
-      whatsappNumber: '+2348034561122',
-      location: 'Lagos, Nigeria',
-      bio: 'I teach secondary school and JAMB Mathematics from beginner to advanced levels using clear, step-by-step methods. Over 8 years helping students pass WAEC, NECO, and UTME with confidence.',
-      experience: '8 years classroom & private tutoring',
-      expertise: ['Mathematics', 'JAMB Preparation', 'Algebra', 'Geometry'],
-      teachingMode: 'both' as const,
-      organizationName: 'Adewale Math Studio',
-      tutorial: {
-        id: 'tut_math_jamb',
-        title: 'Secondary School & JAMB Mathematics',
-        category: 'Mathematics',
-        shortDescription: 'Clear step-by-step coaching in Algebra, Geometry, Trigonometry, and JAMB past questions.',
-        detailedDescription:
-          'Designed for SS1–SS3 students and exam candidates preparing for WAEC, NECO, and JAMB. Each session focuses on core concepts first, worked examples second, and timed practice questions third so you build genuine speed and accuracy.',
-        skillsCovered: ['Algebra & Equations', 'Plane & Circle Geometry', 'Trigonometry', 'Word Problems', 'Exam Time Management'],
-        keywords: ['math', 'maths', 'mathematics', 'waec', 'jamb', 'utme', 'algebra', 'geometry', 'calculus'],
-        teachingMode: 'both' as const,
-        location: 'Lagos, Nigeria',
-        createdAt: daysAgo(12),
-      },
-    },
-    {
-      userId: 'usr_seed_funmilayo',
-      profileId: 'tprof_funmilayo',
-      appId: 'tapp_funmilayo',
-      fullName: 'Mrs. Funmilayo Segun',
-      email: 'funmilayo.segun@grobaax.demo',
-      phone: '+2348058129904',
-      whatsappNumber: '+2348058129904',
-      location: 'Abuja, Nigeria',
-      bio: 'Friendly mathematics educator helping primary, junior secondary, and adult learners strengthen fundamentals in arithmetic, fractions, and practical problem solving.',
-      experience: '6 years private tutoring',
-      expertise: ['Mathematics', 'Arithmetic', 'Foundation Algebra', 'Common Entrance'],
-      teachingMode: 'online' as const,
-      organizationName: 'BrightSteps Tutoring',
-      tutorial: {
-        id: 'tut_math_foundation',
-        title: 'Mathematics for All Levels',
-        category: 'Mathematics',
-        shortDescription: 'Patient, practical lessons tailored to learners who want to truly understand numbers.',
-        detailedDescription:
-          'Whether you are catching up on school topics or preparing for entrance exams, these lessons break every formula into everyday examples without rushing.',
-        skillsCovered: ['Fractions & Percentages', 'Linear Equations', 'Ratios & Proportions', 'Data Interpretation'],
-        keywords: ['math', 'maths', 'mathematics', 'arithmetic', 'fractions', 'beginner math', 'abuja'],
-        teachingMode: 'online' as const,
-        location: 'Online',
-        createdAt: daysAgo(8),
-      },
-    },
-    {
-      userId: 'usr_seed_chidinma',
-      profileId: 'tprof_chidinma',
-      appId: 'tapp_chidinma',
-      fullName: 'Chidinma Okafor',
-      email: 'chidinma.okafor@grobaax.demo',
-      phone: '+2348123347789',
-      whatsappNumber: '+2348123347789',
-      location: 'Enugu, Nigeria',
-      bio: 'Full-stack software developer mentoring beginners in HTML, CSS, JavaScript, React, and Python through hands-on projects you can actually put in your portfolio.',
-      experience: '5 years industry & mentoring experience',
-      expertise: ['Web Development', 'Programming', 'JavaScript', 'React', 'Python'],
-      teachingMode: 'online' as const,
-      organizationName: 'CodeCraft Academy',
-      tutorial: {
-        id: 'tut_web_dev',
-        title: 'Modern Web Development for Beginners',
-        category: 'Web Development',
-        shortDescription: 'Build responsive websites from scratch using HTML, CSS, JavaScript, and React.',
-        detailedDescription:
-          'Ideal for complete beginners or career switchers. You will learn layout design, interactive JavaScript logic, Git basics, and how to deploy live websites step by step.',
-        skillsCovered: ['HTML5 & Semantics', 'Responsive CSS', 'JavaScript Fundamentals', 'React Components', 'Hosting & Deployment'],
-        keywords: ['web development', 'programming', 'coding', 'html', 'css', 'javascript', 'react', 'frontend', 'website'],
-        teachingMode: 'online' as const,
-        location: 'Online',
-        createdAt: daysAgo(6),
-      },
-    },
-    {
-      userId: 'usr_seed_ibrahim',
-      profileId: 'tprof_ibrahim',
-      appId: 'tapp_ibrahim',
-      fullName: 'Ibrahim Bello',
-      email: 'ibrahim.bello@grobaax.demo',
-      phone: '+2347069874410',
-      whatsappNumber: '+2347069874410',
-      location: 'Kano, Nigeria',
-      bio: 'Brand designer helping students, entrepreneurs, and creatives master Canva, Adobe Photoshop, typography, and social media visual design.',
-      experience: '7 years brand & print design',
-      expertise: ['Graphic Design', 'Logo Design', 'Canva', 'Photoshop'],
-      teachingMode: 'both' as const,
-      organizationName: 'Bello Visuals',
-      tutorial: {
-        id: 'tut_graphic_design',
-        title: 'Practical Graphic Design & Branding',
-        category: 'Graphic Design',
-        shortDescription: 'Learn flyers, logos, social media graphics, and color balance using Canva and Photoshop.',
-        detailedDescription:
-          'Skip heavy theory and focus on real client-style briefs. Learn typography hierarchy, spacing, export settings for print vs. digital, and how to price design work.',
-        skillsCovered: ['Typography & Hierarchy', 'Color Pairing', 'Logo Construction', 'Social Media Templates', 'Print Export Setup'],
-        keywords: ['graphic design', 'design', 'canva', 'photoshop', 'logo', 'branding', 'flyers'],
-        teachingMode: 'both' as const,
-        location: 'Kano, Nigeria',
-        createdAt: daysAgo(5),
-      },
-    },
-    {
-      userId: 'usr_seed_amaka',
-      profileId: 'tprof_amaka',
-      appId: 'tapp_amaka',
-      fullName: 'Chef Amaka Nwosu',
-      email: 'amaka.nwosu@grobaax.demo',
-      phone: '+2348092236615',
-      whatsappNumber: '+2348092236615',
-      location: 'Port Harcourt, Nigeria',
-      bio: 'Culinary instructor teaching authentic Nigerian meals, continental dishes, pastry fundamentals, and plating for home cooks and food entrepreneurs.',
-      experience: '9 years catering & culinary coaching',
-      expertise: ['Cooking', 'Baking', 'Nigerian Dishes', 'Food Costing'],
-      teachingMode: 'both' as const,
-      organizationName: 'Amaka Kitchen Studio',
-      tutorial: {
-        id: 'tut_cooking_essentials',
-        title: 'Nigerian & Continental Cooking Essentials',
-        category: 'Cooking',
-        shortDescription: 'Master soups, jollof, small chops, sauces, and kitchen prep from scratch.',
-        detailedDescription:
-          'Hands-on cooking lessons suited for individuals, newlyweds, or aspiring caterers. Covers ingredient selection, seasoning balance, batch prep, and safe food storage.',
-        skillsCovered: ['Flavor Layering', 'Signature Nigerian Soups', 'Party Jollof Technique', 'Small Chops & Pastries', 'Kitchen Planning'],
-        keywords: ['cooking', 'culinary', 'baking', 'jollof', 'food', 'catering', 'chef', 'recipes'],
-        teachingMode: 'both' as const,
-        location: 'Port Harcourt, Nigeria',
-        createdAt: daysAgo(4),
-      },
-    },
-    {
-      userId: 'usr_seed_tunde',
-      profileId: 'tprof_tunde',
-      appId: 'tapp_tunde',
-      fullName: 'Tunde Balogun',
-      email: 'tunde.balogun@grobaax.demo',
-      phone: '+2348145520091',
-      whatsappNumber: '+2348145520091',
-      location: 'Ibadan, Nigeria',
-      bio: 'Portrait and commercial photographer teaching camera settings, natural lighting, framing, and mobile/Lightroom photo editing.',
-      experience: '6 years photography & workshops',
-      expertise: ['Photography', 'Photo Editing', 'Lighting', 'Smartphone Content'],
-      teachingMode: 'both' as const,
-      organizationName: 'Balogun Lenswork',
-      tutorial: {
-        id: 'tut_photography',
-        title: 'Portrait & Smartphone Photography',
-        category: 'Photography',
-        shortDescription: 'Take sharp, well-lit photos using either a DSLR camera or your everyday smartphone.',
-        detailedDescription:
-          'Understand exposure, natural window lighting, posing fundamentals, and clean Lightroom editing workflows that give your images a professional look.',
-        skillsCovered: ['Composition & Framing', 'Exposure Triangle', 'Natural Lighting', 'Posing Direction', 'Lightroom Editing'],
-        keywords: ['photography', 'camera', 'photo', 'editing', 'lightroom', 'portrait', 'smartphone'],
-        teachingMode: 'both' as const,
-        location: 'Ibadan, Nigeria',
-        createdAt: daysAgo(3),
-      },
-    },
-    {
-      userId: 'usr_seed_zainab',
-      profileId: 'tprof_zainab',
-      appId: 'tapp_zainab',
-      fullName: 'Zainab Abdullahi',
-      email: 'zainab.abdullahi@grobaax.demo',
-      phone: '+2348027743308',
-      whatsappNumber: '+2348027743308',
-      location: 'Kaduna, Nigeria',
-      bio: 'Python developer and data analyst teaching beginner programming, Excel automation, and data visualization for students and professionals.',
-      experience: '4 years Python & analytics coaching',
-      expertise: ['Programming', 'Python', 'Data Analysis', 'Excel'],
-      teachingMode: 'online' as const,
-      organizationName: 'DataPath Mentoring',
-      tutorial: {
-        id: 'tut_python_prog',
-        title: 'Python Programming from Zero',
-        category: 'Programming',
-        shortDescription: 'Learn variables, loops, functions, files, and real automation scripts step by step.',
-        detailedDescription:
-          'A calm, beginner-friendly path into software programming using Python. Practice every concept with short exercises and build a working utility script by the end.',
-        skillsCovered: ['Variables & Types', 'Conditions & Loops', 'Functions & Modules', 'Working with CSV/Files', 'Intro to Debugging'],
-        keywords: ['programming', 'python', 'coding', 'automation', 'software', 'data analysis', 'beginner'],
-        teachingMode: 'online' as const,
-        location: 'Online',
-        createdAt: daysAgo(2),
-      },
-    },
-    {
-      userId: 'usr_seed_kemi',
-      profileId: 'tprof_kemi',
-      appId: 'tapp_kemi',
-      fullName: 'Kemi Adeyemi',
-      email: 'kemi.adeyemi@grobaax.demo',
-      phone: '+2348184412098',
-      whatsappNumber: '+2348184412098',
-      location: 'Lagos, Nigeria',
-      bio: 'Certified English communication coach helping students and working adults master grammar, essay structure, spoken confidence, and IELTS prep.',
-      experience: '7 years English coaching',
-      expertise: ['English Language', 'IELTS', 'Public Speaking', 'Business Writing'],
-      teachingMode: 'online' as const,
-      organizationName: 'ClearVoice English',
-      tutorial: {
-        id: 'tut_english',
-        title: 'English Fluency & Writing Mastery',
-        category: 'English Language',
-        shortDescription: 'Strengthen grammar, essay writing, vocabulary, and confident everyday speaking.',
-        detailedDescription:
-          'Focused 1-on-1 or small-group English sessions covering clear sentence construction, professional emails, comprehension strategy, and pronunciation clarity.',
-        skillsCovered: ['Grammar Foundations', 'Essay & Email Writing', 'Speaking Fluency', 'IELTS Preparation', 'Reading Comprehension'],
-        keywords: ['english', 'english language', 'ielts', 'grammar', 'writing', 'speaking', 'communication'],
-        teachingMode: 'online' as const,
-        location: 'Online',
-        createdAt: daysAgo(1),
-      },
-    },
-  ];
-
-  const users: UserEntity[] = seedTutors.map((t) => ({
-    id: t.userId,
-    fullName: t.fullName,
-    email: t.email,
-    passwordHash: 'seed-non-login',
-    role: 'tutor',
-    status: 'active',
-    phone: t.phone,
-    location: t.location,
-    createdAt: daysAgo(45),
-  }));
-
-  const tutorProfiles: TutorProfile[] = seedTutors.map((t) => ({
-    id: t.profileId,
-    userId: t.userId,
-    fullName: t.fullName,
-    phone: t.phone,
-    whatsappNumber: t.whatsappNumber,
-    location: t.location,
-    bio: t.bio,
-    experience: t.experience,
-    expertise: t.expertise,
-    teachingMode: t.teachingMode,
-    status: 'approved',
-    organizationName: t.organizationName,
-    createdAt: daysAgo(40),
-    updatedAt: daysAgo(5),
-  }));
-
-  const tutorApplications: TutorApplication[] = seedTutors.map((t) => ({
-    id: t.appId,
-    userId: t.userId,
-    fullName: t.fullName,
-    phone: t.phone,
-    whatsappNumber: t.whatsappNumber,
-    location: t.location,
-    bio: t.bio,
-    experience: t.experience,
-    expertise: t.expertise,
-    teachingMode: t.teachingMode,
-    status: 'approved',
-    submittedAt: daysAgo(42),
-    reviewedAt: daysAgo(40),
-    reviewedBy: 'system_seed',
-  }));
-
-  const subscriptions: SubscriptionRecord[] = seedTutors.map((t, idx) => ({
-    id: `sub_seed_${idx + 1}`,
-    tutorUserId: t.userId,
-    tutorProfileId: t.profileId,
-    planId: 'plan_annual',
-    planName: 'Annual',
-    billingCycle: 'annual',
-    priceNgn: 18000,
-    status: 'active',
-    startedAt: daysAgo(30),
-    expiresAt: oneYearLater,
-    lastPaymentRef: `SEED-REF-${idx + 1}`,
-    source: 'admin_manual',
-    remindersSent: [],
-    createdAt: daysAgo(30),
-    updatedAt: daysAgo(30),
-  }));
-
-  const tutorials: Tutorial[] = seedTutors.map((t) => ({
-    id: t.tutorial.id,
-    tutorProfileId: t.profileId,
-    tutorUserId: t.userId,
-    title: t.tutorial.title,
-    category: t.tutorial.category,
-    shortDescription: t.tutorial.shortDescription,
-    detailedDescription: t.tutorial.detailedDescription,
-    skillsCovered: t.tutorial.skillsCovered,
-    keywords: t.tutorial.keywords,
-    teachingMode: t.tutorial.teachingMode,
-    location: t.tutorial.location,
-    status: 'published',
-    createdAt: t.tutorial.createdAt,
-    updatedAt: t.tutorial.createdAt,
-  }));
-
-  // One sample publicly verifiable certificate for testing the Verify Certificate page
-  const certificates: Certificate[] = [
-    {
-      id: 'cert_sample_math',
-      certificateNumber: 'TCH-2026-MATH-8841',
-      type: 'examination',
-      status: 'valid',
-      tutorUserId: 'usr_seed_adewale',
-      tutorProfileId: 'tprof_adewale',
-      tutorName: 'Mr. Adewale James',
-      organizationName: 'Adewale Math Studio',
-      learnerUserId: 'usr_sample_learner',
-      learnerName: 'Samuel Olatunji',
-      tutorialId: 'tut_math_jamb',
-      tutorialTitle: 'Secondary School & JAMB Mathematics',
-      certificateTitle: 'Certificate of Achievement',
-      description: 'Successfully completed the tutorial series and passed the final Mathematics mastery assessment.',
-      template: 'classic_blue',
-      issuedAt: daysAgo(7),
-    },
-  ];
-
+  // Zero mock users, tutors, tutorials, certificates, or demo records.
   return {
-    users,
-    tutorProfiles,
-    tutorApplications,
-    tutorials,
+    users: [],
+    tutorProfiles: [],
+    tutorApplications: [],
+    tutorials: [],
     categories,
     subjects: [],
     examTypes: [],
     subscriptionPlans,
-    subscriptions,
+    subscriptions: [],
     payments: [],
     tutorLearnerConnections: [],
     learningRecords: [],
@@ -521,7 +178,7 @@ function createSeedDatabase(): DatabaseSchema {
     examinationQuestions: [],
     examinationAttempts: [],
     examinationResults: [],
-    certificates,
+    certificates: [],
     notifications: [],
     reports: [],
     adminUsers: [],
@@ -561,12 +218,39 @@ export function getDb(): DatabaseSchema {
   return dbInstance;
 }
 
-export function saveDb(): void {
+export type DbSaveListener = (db: DatabaseSchema) => void;
+const dbSaveListeners = new Set<DbSaveListener>();
+
+export function registerDbSaveListener(listener: DbSaveListener): () => void {
+  dbSaveListeners.add(listener);
+  return () => {
+    dbSaveListeners.delete(listener);
+  };
+}
+
+let isNotifyingListeners = false;
+
+export function saveDb(options?: { skipSync?: boolean }): void {
   if (!dbInstance) return;
   ensureDirectories();
   const tempPath = `${DB_FILE}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(dbInstance, null, 2), 'utf8');
   fs.renameSync(tempPath, DB_FILE);
+
+  if (!options?.skipSync && !isNotifyingListeners) {
+    isNotifyingListeners = true;
+    try {
+      for (const listener of dbSaveListeners) {
+        try {
+          listener(dbInstance);
+        } catch {
+          // Never allow persistence listener errors to interrupt local atomic saves
+        }
+      }
+    } finally {
+      isNotifyingListeners = false;
+    }
+  }
 }
 
 export function addNotification(
@@ -843,6 +527,314 @@ export function enforceSingleAdminUid(allowedAdminUid: string): void {
   if (db.adminUsers.length !== beforeAdmins) dirty = true;
 
   if (dirty) saveDb();
+}
+
+/**
+ * Permanently removes all mock/seeded users, tutors, tutorials, applications,
+ * subscriptions, connections, exams, certificates, reports, and notifications
+ * while preserving real user accounts and platform configuration/taxonomies.
+ */
+export function purgeAllMockUserData(): void {
+  const db = getDb();
+  let dirty = false;
+
+  const isMockUser = (u: UserEntity): boolean => {
+    const email = (u.email || '').toLowerCase();
+    return (
+      u.id.startsWith('usr_seed_') ||
+      u.id.startsWith('usr_demo_') ||
+      u.id === 'usr_sample_learner' ||
+      email.endsWith('@grobaax.demo') ||
+      email.endsWith('@tichyou.demo') ||
+      email === 'learner.demo@grobaax.com' ||
+      email === 'tutor.demo@grobaax.com' ||
+      email === 'admin.demo@grobaax.com' ||
+      (u.passwordHash === 'seed-non-login' && !u.id.includes('-'))
+    );
+  };
+
+  const LEGACY_MOCK_PROFILE_IDS = new Set([
+    'tprof_adewale',
+    'tprof_funmilayo',
+    'tprof_kemi',
+    'tprof_chidinma',
+    'tprof_ibrahim',
+    'tprof_amaka',
+    'tprof_tunde',
+    'tprof_zainab',
+    'tprof_tobiloba',
+    'tprof_blessing',
+    'tprof_musa',
+  ]);
+
+  const mockUserIds = new Set(db.users.filter(isMockUser).map((u) => u.id));
+  const mockProfileIds = new Set(
+    db.tutorProfiles
+      .filter((p) => LEGACY_MOCK_PROFILE_IDS.has(p.id) || mockUserIds.has(p.userId))
+      .map((p) => p.id)
+  );
+  const mockTutorialIds = new Set(
+    db.tutorials
+      .filter(
+        (t) =>
+          mockUserIds.has(t.tutorUserId) ||
+          mockProfileIds.has(t.tutorProfileId) ||
+          t.id.startsWith('tut_demo_') ||
+          t.id === 'tut_math_jamb' ||
+          t.id === 'tut_math_foundation' ||
+          t.id === 'tut_web_dev' ||
+          t.id === 'tut_graphic_design' ||
+          t.id === 'tut_cooking_essentials' ||
+          t.id === 'tut_photography' ||
+          t.id === 'tut_python_prog' ||
+          t.id === 'tut_english' ||
+          t.id === 'tut_physics_waec' ||
+          t.id === 'tut_chem_bio_nabteb' ||
+          t.id === 'tut_ikeja_common_entrance'
+      )
+      .map((t) => t.id)
+  );
+
+  const filterAndTrack = <T,>(arr: T[], keep: (item: T) => boolean): T[] => {
+    const next = arr.filter(keep);
+    if (next.length !== arr.length) dirty = true;
+    return next;
+  };
+
+  db.users = filterAndTrack(db.users, (u) => !mockUserIds.has(u.id));
+  db.adminUsers = filterAndTrack(db.adminUsers, (a) => !mockUserIds.has(a.userId) && a.source !== 'demo');
+  db.tutorProfiles = filterAndTrack(db.tutorProfiles, (p) => !mockProfileIds.has(p.id) && !mockUserIds.has(p.userId));
+  db.tutorApplications = filterAndTrack(
+    db.tutorApplications,
+    (a) => !mockUserIds.has(a.userId) && !a.id.startsWith('tapp_demo_') && !a.reviewedBy?.startsWith('system_seed')
+  );
+  db.tutorials = filterAndTrack(db.tutorials, (t) => !mockTutorialIds.has(t.id));
+  db.subscriptions = filterAndTrack(
+    db.subscriptions,
+    (s) => !mockUserIds.has(s.tutorUserId) && !s.id.startsWith('sub_seed_') && !(s.lastPaymentRef || '').startsWith('SEED-REF-')
+  );
+  db.payments = filterAndTrack(db.payments, (p) => !mockUserIds.has(p.tutorUserId));
+  db.tutorLearnerConnections = filterAndTrack(
+    db.tutorLearnerConnections,
+    (c) => !mockUserIds.has(c.tutorUserId) && !mockUserIds.has(c.learnerUserId) && !c.id.startsWith('conn_demo_')
+  );
+  db.learningRecords = filterAndTrack(
+    db.learningRecords,
+    (r) => !mockUserIds.has(r.tutorUserId) && !mockUserIds.has(r.learnerUserId) && !r.id.startsWith('lrec_demo_')
+  );
+  const removedExamIds = new Set(
+    db.examinations
+      .filter((e) => mockUserIds.has(e.tutorUserId) || mockUserIds.has(e.learnerUserId) || e.id.startsWith('exam_demo_'))
+      .map((e) => e.id)
+  );
+  db.examinations = filterAndTrack(db.examinations, (e) => !removedExamIds.has(e.id));
+  db.examinationQuestions = filterAndTrack(db.examinationQuestions, (q) => !removedExamIds.has(q.examinationId));
+  db.examinationAttempts = filterAndTrack(
+    db.examinationAttempts,
+    (a) => !removedExamIds.has(a.examinationId) && !mockUserIds.has(a.learnerUserId)
+  );
+  db.examinationResults = filterAndTrack(
+    db.examinationResults,
+    (r) => !removedExamIds.has(r.examinationId) && !mockUserIds.has(r.learnerUserId)
+  );
+  db.certificates = filterAndTrack(
+    db.certificates,
+    (c) =>
+      c.id !== 'cert_sample_math' &&
+      c.certificateNumber !== 'TCH-2026-MATH-8841' &&
+      !mockUserIds.has(c.tutorUserId) &&
+      !mockUserIds.has(c.learnerUserId)
+  );
+  db.notifications = filterAndTrack(db.notifications, (n) => !mockUserIds.has(n.userId) && !n.id.startsWith('notif_demo_'));
+  db.reports = filterAndTrack(
+    db.reports,
+    (r) => !r.id.startsWith('rpt_demo_') && (!r.reporterUserId || !mockUserIds.has(r.reporterUserId))
+  );
+
+  if (dirty) {
+    saveDb({ skipSync: true });
+  }
+}
+
+/**
+ * Restores any approved tutor application whose tutorProfile record is missing
+ * (for example, after recovering from the legacy tprof_ cleanup bug), reusing
+ * the tutorProfileId referenced by an existing subscription when available so
+ * active subscriptions and tutor dashboard links stay intact.
+ */
+export function restoreOrphanedApprovedTutorProfiles(): number {
+  const db = getDb();
+  let restored = 0;
+
+  for (const app of db.tutorApplications) {
+    if (app.status !== 'approved') continue;
+    const existing = db.tutorProfiles.find((p) => p.userId === app.userId);
+    if (existing) continue;
+
+    const linkedSub = db.subscriptions.find(
+      (s) => s.tutorUserId === app.userId && s.tutorProfileId
+    );
+    const profileId = linkedSub?.tutorProfileId || generateId('tprof');
+    const createdAt = app.reviewedAt || app.submittedAt || new Date().toISOString();
+    const location =
+      [app.city, app.lga, app.state]
+        .map((v) => (v || '').trim())
+        .filter(Boolean)
+        .join(', ') || app.location;
+
+    const profile: TutorProfile = {
+      id: profileId,
+      userId: app.userId,
+      fullName: app.fullName,
+      avatarUrl: app.avatarUrl,
+      phone: app.phone,
+      whatsappNumber: app.whatsappNumber,
+      state: app.state,
+      lga: app.lga,
+      city: app.city,
+      location,
+      educationLevels: app.educationLevel ? [app.educationLevel] : [],
+      examTypes: app.examTypes || [],
+      academicStatus: app.academicStatus,
+      portfolioUrl: app.portfolioUrl,
+      bio: app.bio,
+      experience: app.experience,
+      expertise: app.expertise || [],
+      teachingMode: app.teachingMode,
+      status: 'approved',
+      createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    db.tutorProfiles.push(profile);
+
+    // Ensure owner role stays 'tutor' unless they are the authorized admin
+    const owner = db.users.find((u) => u.id === app.userId);
+    if (owner && owner.role === 'learner') {
+      owner.role = 'tutor';
+    }
+    if (owner && !owner.avatarUrl && app.avatarUrl) {
+      owner.avatarUrl = app.avatarUrl;
+    }
+
+    restored += 1;
+  }
+
+  if (restored > 0) {
+    saveDb();
+  }
+  return restored;
+}
+
+/**
+ * Ensures the clean Starter (5 tutorials / 30 days) and Pro (10 tutorials / 30 days)
+ * plans exist while hiding legacy Monthly/Quarterly/Annual plans without breaking
+ * existing subscription/payment foreign keys.
+ */
+export function ensureStarterAndProPlans(): void {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  let dirty = false;
+
+  const hasStarter = db.subscriptionPlans.some((p) => p.id === 'plan_starter');
+  if (!hasStarter) {
+    db.subscriptionPlans.push({
+      id: 'plan_starter',
+      name: 'Starter',
+      billingCycle: 'monthly',
+      priceNgn: 2000,
+      durationDays: 30,
+      maxTutorials: 5,
+      features: [
+        'List up to 5 different tutorials in 30 days',
+        'Public tutor profile & WhatsApp link',
+        'Approve learners & mark tutoring done',
+        'Create exams & issue certificates',
+      ],
+      isActive: true,
+      isRecommended: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    dirty = true;
+  }
+
+  const hasPro = db.subscriptionPlans.some((p) => p.id === 'plan_pro');
+  if (!hasPro) {
+    db.subscriptionPlans.push({
+      id: 'plan_pro',
+      name: 'Pro',
+      billingCycle: 'monthly',
+      priceNgn: 4000,
+      durationDays: 30,
+      maxTutorials: 10,
+      features: [
+        'List up to 10 different tutorials in 30 days',
+        'Public tutor profile & WhatsApp link',
+        'Approve learners & mark tutoring done',
+        'Create exams & issue certificates',
+        'Priority listing visibility',
+      ],
+      isActive: true,
+      isRecommended: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    dirty = true;
+  }
+
+  const legacyIds = new Set(['plan_monthly', 'plan_quarterly', 'plan_annual']);
+  for (const plan of db.subscriptionPlans) {
+    if (legacyIds.has(plan.id)) {
+      if (plan.isActive) {
+        plan.isActive = false;
+        plan.updatedAt = nowIso;
+        dirty = true;
+      }
+      if (!plan.maxTutorials) {
+        plan.maxTutorials = plan.id === 'plan_annual' ? 10 : 5;
+        plan.updatedAt = nowIso;
+        dirty = true;
+      }
+    } else if (plan.maxTutorials === undefined || plan.maxTutorials < 1) {
+      plan.maxTutorials = plan.id === 'plan_pro' ? 10 : 5;
+      plan.updatedAt = nowIso;
+      dirty = true;
+    }
+  }
+
+  // Ensure existing active/expired subscriptions have an explicit maxTutorials value
+  for (const sub of db.subscriptions) {
+    if (!sub.maxTutorials) {
+      const plan = db.subscriptionPlans.find((p) => p.id === sub.planId);
+      sub.maxTutorials = plan?.maxTutorials || (sub.planId === 'plan_pro' ? 10 : 5);
+      sub.updatedAt = nowIso;
+      dirty = true;
+    }
+  }
+
+  if (dirty) {
+    saveDb();
+  }
+}
+
+export function getTutorTutorialUsage(userId: string): {
+  activeSub: SubscriptionRecord | undefined;
+  limit: number;
+  used: number;
+  publishedCount: number;
+  remaining: number;
+} {
+  const db = getDb();
+  const activeSub = db.subscriptions.find(
+    (s) => s.tutorUserId === userId && s.status === 'active' && new Date(s.expiresAt).getTime() > Date.now()
+  );
+  const plan = activeSub ? db.subscriptionPlans.find((p) => p.id === activeSub.planId) : undefined;
+  const limit = activeSub ? Math.max(1, activeSub.maxTutorials || plan?.maxTutorials || 5) : 0;
+  const myTutorials = db.tutorials.filter((t) => t.tutorUserId === userId && t.status !== 'suspended');
+  const used = myTutorials.length;
+  const publishedCount = myTutorials.filter((t) => t.status === 'published').length;
+  const remaining = Math.max(0, limit - used);
+  return { activeSub, limit, used, publishedCount, remaining };
 }
 
 /**
@@ -1584,296 +1576,6 @@ export function ensureEducationalTaxonomyAndLocations(): void {
     draftFurther.state = 'Lagos';
     draftFurther.lga = 'Ikeja';
     draftFurther.city = 'Ikeja';
-    dirty = true;
-  }
-
-  // Set Demo Learner location to Ikeja, Lagos so Nearby Tutors works out of the box
-  const demoLearner = db.users.find((u) => u.id === DEMO_ACCOUNT_IDS.learner);
-  if (demoLearner && (!demoLearner.state || !demoLearner.lga || !demoLearner.city)) {
-    demoLearner.state = 'Lagos';
-    demoLearner.lga = 'Ikeja';
-    demoLearner.city = 'Ikeja';
-    demoLearner.location = 'Ikeja, Ikeja, Lagos';
-    dirty = true;
-  }
-
-  // 5. Seed additional Nigerian primary, secondary & exam-prep tutors idempotently
-  const newAcademicTutors: Array<{
-    userId: string;
-    profileId: string;
-    appId: string;
-    subId: string;
-    fullName: string;
-    email: string;
-    phone: string;
-    state: string;
-    lga: string;
-    city: string;
-    educationLevels: EducationLevel[];
-    examTypes: string[];
-    academicStatus: AcademicTutorStatus;
-    bio: string;
-    experience: string;
-    expertise: string[];
-    teachingMode: 'online' | 'physical' | 'both';
-    organizationName: string;
-    tutorial: {
-      id: string;
-      title: string;
-      category: string;
-      subject: string;
-      educationLevel: EducationLevel;
-      examTypes: string[];
-      shortDescription: string;
-      detailedDescription: string;
-      skillsCovered: string[];
-      keywords: string[];
-      teachingMode: 'online' | 'physical' | 'both';
-      daysAgo: number;
-    };
-  }> = [
-    {
-      userId: 'usr_seed_chukwuemeka',
-      profileId: 'tprof_chukwuemeka',
-      appId: 'tapp_chukwuemeka',
-      subId: 'sub_seed_phys_1',
-      fullName: 'Engr. Chukwuemeka Eze',
-      email: 'chukwuemeka.eze@grobaax.demo',
-      phone: '+2348037712209',
-      state: 'Enugu',
-      lga: 'Enugu North',
-      city: 'Independence Layout',
-      educationLevels: ['secondary_school', 'exam_preparation'],
-      examTypes: ['WAEC', 'NECO', 'JAMB / UTME'],
-      academicStatus: 'professional_tutor',
-      bio: 'Mechanical engineer and Physics educator simplifying mechanics, electricity, optics, and past question derivations for SS1–SS3 students and exam candidates.',
-      experience: '9 years WAEC & JAMB Physics coaching',
-      expertise: ['Physics', 'Mechanics', 'Electricity', 'WAEC Preparation'],
-      teachingMode: 'both',
-      organizationName: 'Eze Science Tutors',
-      tutorial: {
-        id: 'tut_physics_waec',
-        title: 'WAEC, NECO & JAMB Physics Mastery',
-        category: 'Physics',
-        subject: 'Physics',
-        educationLevel: 'exam_preparation',
-        examTypes: ['WAEC', 'NECO', 'JAMB / UTME'],
-        shortDescription: 'Worked calculations, practical physics notes, and timed past question drills.',
-        detailedDescription:
-          'Covers kinematics, Newton laws, work and energy, heat, sound, light, and basic circuits with exam-marking schemes explained clearly.',
-        skillsCovered: ['Mechanics & Motion', 'Waves & Optics', 'Electricity & Magnetism', 'WAEC Practicals', 'CBT Calculations'],
-        keywords: ['physics', 'waec', 'neco', 'jamb', 'utme', 'science', 'enugu'],
-        teachingMode: 'both',
-        daysAgo: 10,
-      },
-    },
-    {
-      userId: 'usr_seed_hauwa',
-      profileId: 'tprof_hauwa',
-      appId: 'tapp_hauwa',
-      subId: 'sub_seed_chem_1',
-      fullName: 'Dr. Hauwa Abdullahi',
-      email: 'hauwa.abdullahi@grobaax.demo',
-      phone: '+2348062248811',
-      state: 'Kano',
-      lga: 'Tarauni',
-      city: 'Tarauni',
-      educationLevels: ['secondary_school', 'exam_preparation'],
-      examTypes: ['WAEC', 'NABTEB', 'NECO'],
-      academicStatus: 'professional_tutor',
-      bio: 'Chemistry and Biology tutor helping science students understand stoichiometry, organic chemistry, cell biology, and exam practicals without cramming.',
-      experience: '10 years science exam preparation',
-      expertise: ['Chemistry', 'Biology', 'Organic Chemistry', 'NABTEB Preparation'],
-      teachingMode: 'both',
-      organizationName: 'Northern Science Hub',
-      tutorial: {
-        id: 'tut_chem_bio_nabteb',
-        title: 'Chemistry & Biology for WAEC & NABTEB',
-        category: 'Chemistry',
-        subject: 'Chemistry',
-        educationLevel: 'exam_preparation',
-        examTypes: ['WAEC', 'NABTEB', 'NECO'],
-        shortDescription: 'Clear chemical equations, titration guides, genetics, and exam revision plans.',
-        detailedDescription:
-          'Built for senior secondary and technical college students preparing for WAEC, NECO, and NABTEB science papers with simple visual memory aids.',
-        skillsCovered: ['Stoichiometry & Moles', 'Organic Chemistry', 'Titration & Lab Notes', 'Genetics & Ecology', 'Past Paper Strategy'],
-        keywords: ['chemistry', 'biology', 'nabteb', 'waec', 'neco', 'science', 'kano'],
-        teachingMode: 'both',
-        daysAgo: 9,
-      },
-    },
-    {
-      userId: 'usr_seed_femi',
-      profileId: 'tprof_femi',
-      appId: 'tapp_femi',
-      subId: 'sub_seed_ikeja_pri',
-      fullName: 'Mr. Femi Adesina',
-      email: 'femi.adesina@grobaax.demo',
-      phone: '+2348023319944',
-      state: 'Lagos',
-      lga: 'Ikeja',
-      city: 'Ogba',
-      educationLevels: ['primary_school', 'exam_preparation'],
-      examTypes: ['Common Entrance', 'BECE / Junior WAEC'],
-      academicStatus: 'professional_tutor',
-      bio: 'Experienced Lagos primary & junior secondary educator specializing in Basic Science, Primary Maths, Verbal & Quantitative Reasoning, and Common Entrance prep.',
-      experience: '7 years primary & entrance exam tutoring',
-      expertise: ['Primary Mathematics', 'Basic Science', 'Reading and Writing', 'Common Entrance'],
-      teachingMode: 'both',
-      organizationName: 'Ikeja Bright Minds',
-      tutorial: {
-        id: 'tut_ikeja_common_entrance',
-        title: 'Primary School & Common Entrance Prep',
-        category: 'Primary School',
-        subject: 'Basic Science',
-        educationLevel: 'primary_school',
-        examTypes: ['Common Entrance', 'BECE / Junior WAEC'],
-        shortDescription: 'Structured coaching in Primary Maths, English, Basic Science, and Verbal Reasoning.',
-        detailedDescription:
-          'Ideal for Primary 4–6 pupils preparing for National and State Common Entrance examinations as well as JSS1–JSS3 foundational support in Ikeja and online.',
-        skillsCovered: ['Quantitative Reasoning', 'Verbal Reasoning', 'Primary Mathematics', 'Basic Science', 'Reading Comprehension'],
-        keywords: ['primary', 'common entrance', 'basic science', 'ikeja', 'lagos', 'ogba', 'bece', 'junior waec'],
-        teachingMode: 'both',
-        daysAgo: 4,
-      },
-    },
-  ];
-
-  for (const t of newAcademicTutors) {
-    const publicLoc = `${t.city}, ${t.lga}, ${t.state}`;
-    if (!db.users.some((u) => u.id === t.userId)) {
-      db.users.push({
-        id: t.userId,
-        fullName: t.fullName,
-        email: t.email,
-        passwordHash: 'seed-non-login',
-        role: 'tutor',
-        status: 'active',
-        phone: t.phone,
-        state: t.state,
-        lga: t.lga,
-        city: t.city,
-        location: publicLoc,
-        createdAt: daysAgo(35),
-      });
-      dirty = true;
-    }
-    if (!db.tutorProfiles.some((p) => p.id === t.profileId)) {
-      db.tutorProfiles.push({
-        id: t.profileId,
-        userId: t.userId,
-        fullName: t.fullName,
-        phone: t.phone,
-        whatsappNumber: t.phone,
-        state: t.state,
-        lga: t.lga,
-        city: t.city,
-        location: publicLoc,
-        educationLevels: t.educationLevels,
-        examTypes: t.examTypes,
-        academicStatus: t.academicStatus,
-        bio: t.bio,
-        experience: t.experience,
-        expertise: t.expertise,
-        teachingMode: t.teachingMode,
-        status: 'approved',
-        organizationName: t.organizationName,
-        createdAt: daysAgo(34),
-        updatedAt: daysAgo(4),
-      });
-      dirty = true;
-    }
-    if (!db.tutorApplications.some((a) => a.id === t.appId)) {
-      db.tutorApplications.push({
-        id: t.appId,
-        userId: t.userId,
-        fullName: t.fullName,
-        phone: t.phone,
-        whatsappNumber: t.phone,
-        state: t.state,
-        lga: t.lga,
-        city: t.city,
-        location: publicLoc,
-        educationLevel: t.educationLevels[0],
-        examTypes: t.examTypes,
-        academicStatus: t.academicStatus,
-        bio: t.bio,
-        experience: t.experience,
-        expertise: t.expertise,
-        teachingMode: t.teachingMode,
-        status: 'approved',
-        submittedAt: daysAgo(35),
-        reviewedAt: daysAgo(34),
-        reviewedBy: 'system_seed',
-      });
-      dirty = true;
-    }
-    if (!db.subscriptions.some((s) => s.id === t.subId)) {
-      db.subscriptions.push({
-        id: t.subId,
-        tutorUserId: t.userId,
-        tutorProfileId: t.profileId,
-        planId: 'plan_annual',
-        planName: 'Annual',
-        billingCycle: 'annual',
-        priceNgn: 18000,
-        status: 'active',
-        startedAt: daysAgo(20),
-        expiresAt: oneYearLater,
-        lastPaymentRef: `SEED-REF-${t.subId}`,
-        source: 'admin_manual',
-        remindersSent: [],
-        createdAt: daysAgo(20),
-        updatedAt: daysAgo(20),
-      });
-      dirty = true;
-    }
-    if (!db.tutorials.some((tut) => tut.id === t.tutorial.id)) {
-      db.tutorials.push({
-        id: t.tutorial.id,
-        tutorProfileId: t.profileId,
-        tutorUserId: t.userId,
-        title: t.tutorial.title,
-        category: t.tutorial.category,
-        educationLevel: t.tutorial.educationLevel,
-        examTypes: t.tutorial.examTypes,
-        subject: t.tutorial.subject,
-        shortDescription: t.tutorial.shortDescription,
-        detailedDescription: t.tutorial.detailedDescription,
-        skillsCovered: t.tutorial.skillsCovered,
-        keywords: t.tutorial.keywords,
-        teachingMode: t.tutorial.teachingMode,
-        state: t.state,
-        lga: t.lga,
-        city: t.city,
-        location: publicLoc,
-        status: 'published',
-        createdAt: daysAgo(t.tutorial.daysAgo),
-        updatedAt: daysAgo(t.tutorial.daysAgo),
-      });
-      dirty = true;
-    }
-  }
-
-  // Upgrade pending demo applications with structured locations & academic categories
-  const davidApp = db.tutorApplications.find((a) => a.id === 'tapp_demo_david');
-  if (davidApp && !davidApp.state) {
-    davidApp.state = 'Lagos';
-    davidApp.lga = 'Lagos Mainland';
-    davidApp.city = 'Yaba';
-    davidApp.location = 'Yaba, Lagos Mainland, Lagos';
-    davidApp.educationLevel = 'skills_vocational';
-    davidApp.academicStatus = 'graduate';
-    dirty = true;
-  }
-  const sadiyaApp = db.tutorApplications.find((a) => a.id === 'tapp_demo_sadiya');
-  if (sadiyaApp && !sadiyaApp.state) {
-    sadiyaApp.state = 'FCT';
-    sadiyaApp.lga = 'Abuja Municipal (AMAC)';
-    sadiyaApp.city = 'Gwarinpa';
-    sadiyaApp.location = 'Gwarinpa, Abuja Municipal (AMAC), FCT';
-    sadiyaApp.educationLevel = 'skills_vocational';
-    sadiyaApp.academicStatus = 'professional_tutor';
     dirty = true;
   }
 

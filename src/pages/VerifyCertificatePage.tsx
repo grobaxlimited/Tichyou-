@@ -64,7 +64,7 @@ export function VerifyCertificatePage({ initialCode = '' }: { initialCode?: stri
               type="text"
               value={codeInput}
               onChange={(e) => setCodeInput(e.target.value)}
-              placeholder="e.g. TCH-2026-MATH-8841"
+              placeholder="e.g. GBX-2026-XXXX-0000"
               className="w-full text-sm font-mono uppercase text-[#172B4D] placeholder:normal-case placeholder:font-sans placeholder:text-[#64748B] bg-transparent outline-none"
             />
           </div>
@@ -76,19 +76,6 @@ export function VerifyCertificatePage({ initialCode = '' }: { initialCode?: stri
             {loading ? 'Checking...' : 'Verify'}
           </button>
         </div>
-        <p className="text-xs text-[#64748B] mt-2.5 text-center">
-          Sample certificate ID to try:{' '}
-          <button
-            type="button"
-            onClick={() => {
-              setCodeInput('TCH-2026-MATH-8841');
-              verifyCode('TCH-2026-MATH-8841');
-            }}
-            className="font-mono font-semibold text-[#1769E8] hover:underline cursor-pointer"
-          >
-            TCH-2026-MATH-8841
-          </button>
-        </p>
       </form>
 
       {notFound && (

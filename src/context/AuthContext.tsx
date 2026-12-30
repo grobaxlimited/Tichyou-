@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiRequest, setSessionToken } from '../lib/api';
+import { ApiError, apiRequest, registerAuthTokenRefresher, setSessionToken } from '../lib/api';
 import {
   getSupabaseSession,
   resendSupabaseConfirmation,
@@ -147,9 +147,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const data = await apiRequest<{ user: UserPublic; unreadNotifications: number }>('/api/auth/me');
       setUser(data.user);
       setUnreadNotifications(data.unreadNotifications || 0);
-    } catch {
-      setUser(null);
-      setUnreadNotifications(0);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        setUnreadNotifications(0);
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -159,7 +161,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshMeta();
   }, [refreshMeta]);
 
-  // Restore existing Supabase session and listen for password recovery / sign-out events
+  // Register live Supabase token recovery so protected API calls never falsely ask signed-in users to sign in
+  useEffect(() => {
+    let inflight: Promise<string | null> | null = null;
+    registerAuthTokenRefresher(async () => {
+      if (!inflight) {
+        inflight = (async () => {
+          try {
+            const session = await getSupabaseSession();
+            if (!session?.access_token) return null;
+            const synced = await syncSupabaseSessionWithServer(session.access_token);
+            setSessionToken(synced.token);
+            setUser(synced.user);
+            return synced.token;
+          } catch {
+            // Fall back to direct Supabase access token (server verifies Supabase JWTs natively)
+            const session = await getSupabaseSession().catch(() => null);
+            return session?.access_token || null;
+          } finally {
+            inflight = null;
+          }
+        })();
+      }
+      return inflight;
+    });
+    return () => {
+      registerAuthTokenRefresher(null);
+    };
+  }, []);
+
+  // Restore existing Supabase session and listen for sign-in / password recovery / sign-out events
   useEffect(() => {
     let active = true;
     let unsubscribe = () => {};
@@ -194,7 +225,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setUnreadNotifications(0);
           return;
         }
-        if (event === 'TOKEN_REFRESHED' && session?.access_token) {
+        if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session?.access_token) {
           try {
             const synced = await syncSupabaseSessionWithServer(session.access_token);
             if (active) {

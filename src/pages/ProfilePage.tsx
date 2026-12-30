@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   BookOpen,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Download,
   GraduationCap,
+  Loader2,
   LogOut,
   Settings,
   User,
@@ -28,11 +31,12 @@ import type {
 import { EDUCATION_LEVELS, EXAM_TYPES } from '../lib/locations';
 import { LocationSelector } from '../components/ui/LocationSelector';
 import { Avatar, EmptyState, ImageUploadField, StatusText } from '../components/ui/Primitives';
+import { ThemeToggleCard } from '../components/ui/ThemeToggleCard';
 
 type ProfileTab = 'overview' | 'apply' | 'learning' | 'exams' | 'certificates' | 'settings';
 
 export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileTab }) {
-  const { user, navigate, logout, refreshMe, toast } = useApp();
+  const { user, authLoading, navigate, logout, refreshMe, toast } = useApp();
   const [tab, setTab] = useState<ProfileTab>(initialTab);
 
   // Tutor Application state
@@ -137,6 +141,15 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     loadAccountData();
   }, [loadAccountData]);
 
+  if (authLoading && !user) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-20 flex flex-col items-center justify-center gap-3 text-[#5A6B85]">
+        <Loader2 className="w-6 h-6 animate-spin text-[#1769E8]" />
+        <p className="text-sm font-medium">Loading your profile...</p>
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-14">
@@ -213,7 +226,19 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     }
   };
 
-  const pendingInvites = connections.filter((c) => c.status === 'pending').length;
+  // Immediately save uploaded profile photo so mobile users never lose it if they navigate away
+  const handlePersistAvatar = async (url: string) => {
+    setSettingsForm((p) => ({ ...p, avatarUrl: url }));
+    setAppForm((p) => ({ ...p, avatarUrl: url }));
+    await apiRequest('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ avatarUrl: url }),
+    });
+    await refreshMe();
+    toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
+  };
+
+  const pendingInvites = connections.filter((c) => c.status === 'pending' && c.initiatedBy !== 'learner').length;
 
   const navItems: Array<{ id: ProfileTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'overview', label: 'My Profile', icon: <User className="w-4 h-4" /> },
@@ -237,11 +262,35 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     navigate(map[next]);
   };
 
+  const mobilePageTitles: Record<ProfileTab, string> = {
+    overview: 'My Profile',
+    apply: user.isApprovedTutor ? 'Tutor Status' : 'Become a Tutor',
+    learning: 'My Tutorials & Learning',
+    exams: 'My Examinations',
+    certificates: 'My Certificates',
+    settings: 'Account Settings',
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      {/* Mobile-only full-page Back Header when viewing any Profile sub-page */}
+      {tab !== 'overview' && (
+        <div className="lg:hidden mb-5">
+          <button
+            type="button"
+            onClick={() => switchTab('overview')}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#1769E8] hover:text-[#0B47A1] px-2 py-1.5 -ml-2 rounded-lg hover:bg-[#F1F6FF] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Profile</span>
+          </button>
+          <p className="sr-only">{mobilePageTitles[tab]}</p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Sidebar */}
-        <aside className="lg:col-span-3 space-y-5">
+        {/* Desktop Sidebar (always hidden on mobile so sub-pages use 100% of the screen) */}
+        <aside className="hidden lg:block lg:col-span-3 space-y-5">
           <div className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex items-center gap-3.5">
             <Avatar name={user.fullName} src={user.avatarUrl} size="lg" />
             <div className="min-w-0">
@@ -294,11 +343,23 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
           </nav>
         </aside>
 
-        {/* Main Content */}
-        <main className="lg:col-span-9 space-y-6">
+        {/* Main Content (full viewport width on mobile) */}
+        <main className="lg:col-span-9 space-y-6 min-w-0">
           {tab === 'overview' && (
             <>
-              <div>
+              {/* Mobile Profile Hub Header Card */}
+              <div className="lg:hidden rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex items-center gap-4">
+                <Avatar name={user.fullName} src={user.avatarUrl} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-lg font-extrabold text-[#172B4D] truncate">{user.fullName}</h1>
+                  <p className="text-xs text-[#5A6B85] truncate mt-0.5">{user.email}</p>
+                  {user.location && (
+                    <p className="text-xs text-[#0B47A1] font-medium truncate mt-1">{user.location}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="hidden lg:block">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D]">
                   Hello, {user.fullName.split(' ')[0]}
                 </h1>
@@ -364,6 +425,57 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                   </button>
                 </div>
               )}
+
+              {/* Mobile-only full-page navigation menu list (opens dedicated full sub-pages on tap) */}
+              <div className="lg:hidden space-y-3">
+                <div className="bg-white rounded-2xl border border-[#E2E8F0] divide-y divide-[#E2E8F0] overflow-hidden">
+                  {navItems
+                    .filter((item) => item.id !== 'overview')
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => switchTab(item.id)}
+                        className="w-full flex items-center justify-between gap-3 px-4 py-4 text-left hover:bg-[#F5F8FF] transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-3 min-w-0">
+                          <span className="w-9 h-9 rounded-xl bg-[#F1F6FF] text-[#1769E8] flex items-center justify-center shrink-0">
+                            {item.icon}
+                          </span>
+                          <span className="text-sm font-semibold text-[#172B4D] truncate">{item.label}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-2 shrink-0">
+                          {item.badge ? (
+                            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                              {item.badge}
+                            </span>
+                          ) : null}
+                          <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                        </span>
+                      </button>
+                    ))}
+                </div>
+
+                {user.isApprovedTutor && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/tutor')}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold text-white bg-[#1769E8] hover:bg-[#0B47A1] transition-colors cursor-pointer"
+                  >
+                    <Users className="w-4 h-4" />
+                    Open Tutor Dashboard
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl border border-[#E2E8F0] bg-white text-sm font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign Out
+                </button>
+              </div>
             </>
           )}
 
@@ -429,8 +541,8 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                       <ImageUploadField
                         label="Profile Picture"
                         value={appForm.avatarUrl}
-                        onChange={(url) => setAppForm((p) => ({ ...p, avatarUrl: url }))}
-                        helper="PNG, JPEG, or WebP up to 2 MB (optional)"
+                        onChange={handlePersistAvatar}
+                        helper="PNG, JPEG, or WebP — automatically saved and optimized for fast upload."
                       />
 
                       <div>
@@ -640,14 +752,14 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
             <div className="space-y-6">
               <div>
                 <h1 className="text-2xl font-extrabold text-[#172B4D]">My Tutorials & Learning</h1>
-                <p className="text-sm text-[#5A6B85] mt-1">Accept invitations from tutors to track completion, exams, and certificates.</p>
+                <p className="text-sm text-[#5A6B85] mt-1">Track your booking requests, accept tutor invitations, take exams, and earn certificates.</p>
               </div>
 
-              {connections.filter((c) => c.status === 'pending').length > 0 && (
+              {connections.filter((c) => c.status === 'pending' && c.initiatedBy !== 'learner').length > 0 && (
                 <div className="space-y-3">
                   <h2 className="text-base font-bold text-[#172B4D]">Pending Tutor Invitations</h2>
                   {connections
-                    .filter((c) => c.status === 'pending')
+                    .filter((c) => c.status === 'pending' && c.initiatedBy !== 'learner')
                     .map((inv) => (
                       <div key={inv.id} className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
@@ -677,13 +789,35 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                 </div>
               )}
 
+              {connections.filter((c) => c.status === 'pending' && c.initiatedBy === 'learner').length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-base font-bold text-[#172B4D]">Sent Booking Requests</h2>
+                  {connections
+                    .filter((c) => c.status === 'pending' && c.initiatedBy === 'learner')
+                    .map((req) => (
+                      <div key={req.id} className="rounded-2xl bg-white border border-[#D8E6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-[#172B4D]">{req.tutorialTitle || 'General Tutoring'}</p>
+                          <p className="text-xs text-[#5A6B85] mt-0.5">
+                            Tutor: {req.tutorName} · Requested {formatDate(req.invitedAt)}
+                          </p>
+                          {req.learnerMessage && (
+                            <p className="text-xs text-[#4A5A73] mt-1.5">“{req.learnerMessage}”</p>
+                          )}
+                        </div>
+                        <StatusText label="Awaiting Tutor Approval" tone="amber" />
+                      </div>
+                    ))}
+                </div>
+              )}
+
               <div>
                 <h2 className="text-base font-bold text-[#172B4D] mb-3">Connected Learning Records</h2>
                 {learningRecords.length === 0 ? (
                   <EmptyState
                     icon={<BookOpen className="w-6 h-6" />}
                     title="No connected tutorials yet"
-                    description="When a tutor invites your Grobaax account email to connect, it will appear here so you can access exams and certificates."
+                    description="Click Book / Request Tutorial on any tutorial listing, or accept a tutor invitation, to track progress, exams, and certificates here."
                     action={
                       <button
                         type="button"
@@ -818,14 +952,18 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
           )}
 
           {tab === 'settings' && (
-            <div className="max-w-xl">
-              <h1 className="text-2xl font-extrabold text-[#172B4D]">Account Settings</h1>
-              <p className="text-sm text-[#5A6B85] mt-1">Keep your account details up to date.</p>
-              <form onSubmit={handleSaveSettings} className="mt-6 rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
+            <div className="max-w-xl space-y-6">
+              <div>
+                <h1 className="text-2xl font-extrabold text-[#172B4D]">Account Settings</h1>
+                <p className="text-sm text-[#5A6B85] mt-1">Keep your account details and app appearance up to date.</p>
+              </div>
+              <ThemeToggleCard />
+              <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
                 <ImageUploadField
                   label="Account Photo"
                   value={settingsForm.avatarUrl}
-                  onChange={(url) => setSettingsForm((p) => ({ ...p, avatarUrl: url }))}
+                  onChange={handlePersistAvatar}
+                  helper="PNG, JPEG, or WebP — saves automatically as soon as it uploads."
                 />
                 <div>
                   <label className="block text-sm font-semibold text-[#172B4D] mb-1">Full Name</label>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-brand-primary: #1769E8;
@@ -18,12 +19,25 @@
     color: #172B4D;
     background-color: #F5F8FF;
     scroll-behavior: smooth;
+    transition: background-color 220ms ease, color 180ms ease;
   }
 
   body {
     margin: 0;
     background-color: #F5F8FF;
     color: #172B4D;
+    transition: background-color 220ms ease, color 180ms ease;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background-color: #0B1220;
+    color: #E6EDF7;
+  }
+
+  html.dark body {
+    background-color: #0B1220;
+    color: #E6EDF7;
   }
 
   button, a, input, select, textarea {
@@ -33,6 +47,186 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Smooth full-app dark mode palette (deep slate-navy surfaces matching Grobaax blue brand) */
+html.dark .bg-white {
+  background-color: #111A2E;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(17, 26, 46, 0.94);
+}
+
+html.dark .bg-white\/90 {
+  background-color: rgba(17, 26, 46, 0.9);
+}
+
+html.dark .bg-\[\#F5F8FF\],
+html.dark .bg-\[\#F1F6FF\],
+html.dark .bg-\[\#EEF3FC\] {
+  background-color: #0B1220;
+}
+
+html.dark .bg-\[\#F3F5F8\],
+html.dark .bg-\[\#F8FAFC\] {
+  background-color: #16223A;
+}
+
+html.dark .bg-\[\#F3F5F8\]\/60 {
+  background-color: transparent;
+}
+
+html.dark .bg-\[\#F1F5F9\] {
+  background-color: #1A2844;
+}
+
+html.dark .bg-\[\#DCEAFE\],
+html.dark .bg-\[\#E8F1FF\] {
+  background-color: rgba(23, 105, 232, 0.22);
+}
+
+html.dark .bg-\[\#FEF2F2\] {
+  background-color: rgba(185, 28, 28, 0.16);
+}
+
+html.dark .bg-\[\#FFFBEB\] {
+  background-color: rgba(180, 83, 9, 0.16);
+}
+
+html.dark .bg-\[\#ECFDF5\] {
+  background-color: rgba(5, 150, 105, 0.16);
+}
+
+html.dark .text-\[\#172B4D\] {
+  color: #EDF2FA;
+}
+
+html.dark .text-\[\#4A5A73\],
+html.dark .text-\[\#334155\] {
+  color: #B8C7DE;
+}
+
+html.dark .text-\[\#5A6B85\],
+html.dark .text-\[\#64748B\] {
+  color: #93A7C4;
+}
+
+html.dark .text-\[\#0B47A1\] {
+  color: #7BB6FF;
+}
+
+html.dark .text-\[\#1769E8\] {
+  color: #60A5FA;
+}
+
+html.dark .text-\[\#B91C1C\],
+html.dark .text-\[\#7F1D1D\] {
+  color: #FCA5A5;
+}
+
+html.dark .text-\[\#065F46\],
+html.dark .text-\[\#047857\] {
+  color: #6EE7B7;
+}
+
+html.dark .text-\[\#92400E\] {
+  color: #FCD34D;
+}
+
+html.dark .border-\[\#E2E8F0\],
+html.dark .border-\[\#DCE6F5\],
+html.dark .border-\[\#EEF3FC\],
+html.dark .border-\[\#F1F5F9\] {
+  border-color: #243350;
+}
+
+html.dark .border-\[\#CBD5E1\],
+html.dark .border-\[\#D8E6FF\],
+html.dark .border-\[\#DCEAFE\],
+html.dark .border-\[\#BFDBFE\] {
+  border-color: #2E4266;
+}
+
+html.dark .border-\[\#FECACA\] {
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+html.dark .divide-\[\#EEF3FC\] > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-\[\#E2E8F0\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #243350;
+}
+
+html.dark .hover\:bg-\[\#F5F8FF\]:hover,
+html.dark .hover\:bg-\[\#F1F6FF\]:hover,
+html.dark .hover\:bg-\[\#F3F5F8\]:hover,
+html.dark .hover\:bg-\[\#F8FAFC\]:hover {
+  background-color: #192742;
+}
+
+html.dark .hover\:bg-\[\#DCEAFE\]:hover {
+  background-color: rgba(23, 105, 232, 0.32);
+}
+
+html.dark .hover\:text-\[\#172B4D\]:hover {
+  color: #FFFFFF;
+}
+
+html.dark .hover\:text-\[\#0B47A1\]:hover {
+  color: #93C5FD;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0D1628;
+  color: #EDF2FA;
+  border-color: #2E4266;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #6B7F9E;
+}
+
+html.dark input:disabled,
+html.dark select:disabled,
+html.dark textarea:disabled {
+  background-color: #16223A;
+  color: #8BA0BF;
+}
+
+html.dark option,
+html.dark optgroup {
+  background-color: #111A2E;
+  color: #EDF2FA;
+}
+
+html.dark .shadow-sm,
+html.dark .shadow,
+html.dark .shadow-md,
+html.dark .shadow-lg,
+html.dark .shadow-xl {
+  --tw-shadow-color: rgba(2, 6, 23, 0.45);
+}
+
+html.dark .bg-gradient-to-b,
+html.dark .bg-gradient-to-br,
+html.dark .bg-gradient-to-r {
+  --tw-gradient-from: #0E1930;
+  --tw-gradient-to: #0B1220;
+}
+
+/* Smooth transition for surface switches without slowing down interactions */
+header,
+footer,
+main,
+aside,
+section,
+input,
+select,
+textarea {
+  transition: background-color 200ms ease, border-color 200ms ease, color 160ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

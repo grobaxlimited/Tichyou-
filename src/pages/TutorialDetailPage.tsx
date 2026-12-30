@@ -4,10 +4,11 @@ import { useApp } from '../context/AuthContext';
 import { apiRequest, buildWhatsAppLink, formatDate, formatTeachingMode } from '../lib/api';
 import type { TutorialCardView } from '../types';
 import { Avatar, EmptyState, Modal } from '../components/ui/Primitives';
+import { BookingRequestButton, recordWhatsAppBookingRequest } from '../components/BookingRequestButton';
 import { applySeoMetadata, buildCanonicalUrl } from '../lib/seo';
 
 export function TutorialDetailPage({ tutorialId }: { tutorialId: string }) {
-  const { navigate, toast } = useApp();
+  const { user, navigate, toast } = useApp();
   const [tutorial, setTutorial] = useState<TutorialCardView | null>(null);
   const [moreFromTutor, setMoreFromTutor] = useState<TutorialCardView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -280,15 +281,36 @@ export function TutorialDetailPage({ tutorialId }: { tutorialId: string }) {
             {tutorial.tutorBio}
           </p>
 
-          <a
-            href={buildWhatsAppLink(tutorial.tutorWhatsappNumber, tutorial.title)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-5 w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] transition-colors"
-          >
-            <MessageCircle className="w-4 h-4" />
-            Contact Tutor on WhatsApp
-          </a>
+          <div className="mt-5 space-y-2.5">
+            <BookingRequestButton
+              tutorProfileId={tutorial.tutorProfileId}
+              tutorUserId={tutorial.tutorUserId}
+              tutorName={tutorial.tutorName}
+              tutorialId={tutorial.id}
+              tutorialTitle={tutorial.title}
+              returnPath={`/tutorials/${tutorial.id}`}
+            />
+
+            <a
+              href={buildWhatsAppLink(tutorial.tutorWhatsappNumber, tutorial.title)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                void recordWhatsAppBookingRequest({
+                  user,
+                  tutorProfileId: tutorial.tutorProfileId,
+                  tutorUserId: tutorial.tutorUserId,
+                  tutorName: tutorial.tutorName,
+                  tutorialId: tutorial.id,
+                  toast,
+                });
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F1F6FF] border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Contact Tutor on WhatsApp
+            </a>
+          </div>
 
           <button
             type="button"

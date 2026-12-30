@@ -34,6 +34,7 @@ import type {
 import { EDUCATION_LEVELS, EXAM_TYPES } from '../lib/locations';
 import { LocationSelector } from '../components/ui/LocationSelector';
 import { EmptyState, ImageUploadField, Modal, StatusText } from '../components/ui/Primitives';
+import { ThemeToggleCard } from '../components/ui/ThemeToggleCard';
 import { ExamBuilderModal } from '../components/tutor/ExamBuilderModal';
 import { CertificateAwardModal } from '../components/tutor/CertificateAwardModal';
 
@@ -49,7 +50,7 @@ export type TutorTab =
   | 'settings';
 
 export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: TutorTab }) {
-  const { user, navigate, logout, refreshMe, toast, categories } = useApp();
+  const { user, authLoading, navigate, logout, refreshMe, toast, categories } = useApp();
   const [tab, setTab] = useState<TutorTab>(initialTab);
   const [loading, setLoading] = useState(true);
 
@@ -66,6 +67,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   });
 
   const [tutorials, setTutorials] = useState<Tutorial[]>([]);
+  const [tutorialLimit, setTutorialLimit] = useState(0);
+  const [tutorialsUsed, setTutorialsUsed] = useState(0);
   const [connections, setConnections] = useState<TutorLearnerConnection[]>([]);
   const [records, setRecords] = useState<LearningRecord[]>([]);
   const [exams, setExams] = useState<Examination[]>([]);
@@ -93,6 +96,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     location: '',
   });
   const [savingTut, setSavingTut] = useState(false);
+  const [customCategoryMode, setCustomCategoryMode] = useState(false);
 
   // Tutor Profile form
   const [profForm, setProfForm] = useState({
@@ -158,6 +162,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       setActiveSub(dashRes.activeSubscription);
       setStats(dashRes.stats);
       setTutorials(tutRes.tutorials);
+      setTutorialLimit(tutRes.tutorialLimit ?? 0);
+      setTutorialsUsed(tutRes.tutorialsUsed ?? tutRes.tutorials.length);
       setConnections(learnRes.connections);
       setRecords(learnRes.records);
       setExams(examRes.examinations);
@@ -216,21 +222,72 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     }
   }, [user, refreshMe, loadAll, toast]);
 
-  const switchTab = (next: TutorTab) => {
-    setTab(next);
-    const routeMap: Record<TutorTab, string> = {
-      dashboard: '/tutor',
-      profile: '/tutor/profile',
-      add: '/tutor/add',
-      tutorials: '/tutor/tutorials',
-      learners: '/tutor/learners',
-      examinations: '/tutor/examinations',
-      certificates: '/tutor/certificates',
-      subscription: '/tutor/subscription',
-      settings: '/tutor/settings',
-    };
-    navigate(routeMap[next]);
-  };
+  const switchTab = useCallback(
+    (next: TutorTab) => {
+      setTab(next);
+      const routeMap: Record<TutorTab, string> = {
+        dashboard: '/tutor',
+        profile: '/tutor/profile',
+        add: '/tutor/add',
+        tutorials: '/tutor/tutorials',
+        learners: '/tutor/learners',
+        examinations: '/tutor/examinations',
+        certificates: '/tutor/certificates',
+        subscription: '/tutor/subscription',
+        settings: '/tutor/settings',
+      };
+      navigate(routeMap[next]);
+    },
+    [navigate]
+  );
+
+  const goToAddTutorial = useCallback(
+    (resetEditing = true) => {
+      if (!activeSub) {
+        toast('Please subscribe to a plan to start adding tutorials.', 'info');
+        switchTab('subscription');
+        return;
+      }
+      if (resetEditing && tutorialLimit > 0 && tutorialsUsed >= tutorialLimit) {
+        toast(
+          `You have reached your ${activeSub.planName} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`,
+          'info'
+        );
+        switchTab('subscription');
+        return;
+      }
+      if (resetEditing) {
+        setEditingTutId(null);
+        setCustomCategoryMode(false);
+      }
+      switchTab('add');
+    },
+    [activeSub, tutorialLimit, tutorialsUsed, toast, switchTab]
+  );
+
+  // Redirect direct visits to /tutor/add when not subscribed or at plan limit
+  useEffect(() => {
+    if (loading || !user || !profile || profile.status !== 'approved') return;
+    if (tab !== 'add' || editingTutId) return;
+    if (!activeSub) {
+      toast('Please subscribe to a plan to start adding tutorials.', 'info');
+      switchTab('subscription');
+    } else if (tutorialLimit > 0 && tutorialsUsed >= tutorialLimit) {
+      toast(
+        `You have reached your ${activeSub.planName} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`,
+        'info'
+      );
+      switchTab('subscription');
+    }
+  }, [loading, user, profile, tab, editingTutId, activeSub, tutorialLimit, tutorialsUsed, toast, switchTab]);
+
+  if (authLoading && !user) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-20 text-center text-sm font-medium text-[#5A6B85]">
+        Loading Tutor Dashboard...
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -306,6 +363,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         );
       }
       setEditingTutId(null);
+      setCustomCategoryMode(false);
       setTutForm({
         title: '',
         category: '',
@@ -322,11 +380,14 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         city: profile?.city || '',
         location: profile?.location || '',
       });
-      await loadAll();
       switchTab('tutorials');
+      await loadAll();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
-        toast('Choose a subscription plan to publish your tutorial.', 'info');
+        toast('Please subscribe to a plan to start adding tutorials.', 'info');
+        switchTab('subscription');
+      } else if (err instanceof ApiError && err.code === 'TUTORIAL_LIMIT_REACHED') {
+        toast(err.message || 'You have reached your plan tutorial limit. Upgrade to Pro to list more.', 'info');
         switchTab('subscription');
       } else {
         toast(err instanceof Error ? err.message : 'Unable to save tutorial.', 'error');
@@ -348,6 +409,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
         toast('Please activate a subscription plan to publish tutorials.', 'info');
+        switchTab('subscription');
+      } else if (err instanceof ApiError && err.code === 'TUTORIAL_LIMIT_REACHED') {
+        toast(err.message || 'You have reached your plan tutorial limit. Upgrade to Pro to publish more.', 'info');
         switchTab('subscription');
       } else {
         toast(err instanceof Error ? err.message : 'Action failed.', 'error');
@@ -410,6 +474,24 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     }
   };
 
+  const handleRespondBookingRequest = async (id: string, decision: 'accepted' | 'declined') => {
+    try {
+      await apiRequest(`/api/tutor/learners/requests/${id}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      toast(
+        decision === 'accepted'
+          ? 'Learner added to your connected learners!'
+          : 'Booking request declined.',
+        'success'
+      );
+      await loadAll();
+    } catch (err: any) {
+      toast(err?.message || 'Could not update booking request.', 'error');
+    }
+  };
+
   const handleSelectPlan = async (planId: string) => {
     setProcessingSub(true);
     try {
@@ -446,12 +528,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     }
   };
 
-  const navItems: Array<{ id: TutorTab; label: string; icon: React.ReactNode }> = [
+  const incomingRequests = connections.filter((c) => c.status === 'pending' && c.initiatedBy === 'learner');
+  const outgoingInvites = connections.filter((c) => c.status === 'pending' && c.initiatedBy !== 'learner');
+
+  const navItems: Array<{ id: TutorTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
     { id: 'add', label: 'Add Tutorial', icon: <Plus className="w-4 h-4" /> },
     { id: 'tutorials', label: 'My Tutorials', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'learners', label: 'My Learners', icon: <Users className="w-4 h-4" /> },
+    { id: 'learners', label: 'My Learners', icon: <Users className="w-4 h-4" />, badge: incomingRequests.length },
     { id: 'examinations', label: 'Examinations', icon: <ClipboardCheck className="w-4 h-4" /> },
     { id: 'certificates', label: 'Certificates', icon: <Award className="w-4 h-4" /> },
     { id: 'subscription', label: 'Subscription', icon: <CreditCard className="w-4 h-4" /> },
@@ -480,17 +565,27 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
               key={item.id}
               type="button"
               onClick={() => {
-                if (item.id === 'add') setEditingTutId(null);
+                if (item.id === 'add') {
+                  goToAddTutorial(true);
+                  return;
+                }
                 switchTab(item.id);
               }}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+              className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                 tab === item.id
                   ? 'bg-[#F1F6FF] text-[#1769E8]'
                   : 'text-[#4A5A73] hover:bg-[#F3F5F8] hover:text-[#172B4D]'
               }`}
             >
-              {item.icon}
-              <span>{item.label}</span>
+              <span className="inline-flex items-center gap-3">
+                {item.icon}
+                <span>{item.label}</span>
+              </span>
+              {item.badge ? (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                  {item.badge}
+                </span>
+              ) : null}
             </button>
           ))}
           <button
@@ -535,7 +630,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 ) : (
                   <button
                     type="button"
-                    onClick={() => switchTab('add')}
+                    onClick={() => goToAddTutorial(true)}
                     className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
                   >
                     Add Tutorial
@@ -583,7 +678,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   {editingTutId ? 'Edit Tutorial' : 'Add Tutorial'}
                 </h1>
                 <p className="text-sm text-[#5A6B85] mt-1">
-                  Publish multiple tutorials under one active subscription. You can add any subject or skill.
+                  {activeSub && tutorialLimit > 0
+                    ? `Using ${tutorialsUsed} of ${tutorialLimit} tutorial slots on your ${activeSub.planName} plan. You can add any subject or skill.`
+                    : 'Create and publish tutorials under your active subscription. You can add any subject or skill.'}
                 </p>
               </div>
 
@@ -616,19 +713,73 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">Subject / Category *</label>
-                    <input
-                      required
-                      list="grobaax-categories"
-                      value={tutForm.category}
-                      onChange={(e) => setTutForm((p) => ({ ...p, category: e.target.value, subject: e.target.value }))}
-                      placeholder="e.g. Mathematics, Physics, Chemistry"
-                      className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                    />
-                    <datalist id="grobaax-categories">
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.name} />
-                      ))}
-                    </datalist>
+                    {(() => {
+                      const matchedCat = categories.find(
+                        (c) => c.name.toLowerCase() === tutForm.category.trim().toLowerCase()
+                      );
+                      const showCustomInput =
+                        customCategoryMode || (Boolean(tutForm.category.trim()) && !matchedCat);
+                      const levelMatches = categories.filter(
+                        (c) => c.educationLevel === tutForm.educationLevel
+                      );
+                      const otherCats = categories.filter(
+                        (c) => c.educationLevel !== tutForm.educationLevel
+                      );
+
+                      return (
+                        <div className="space-y-2">
+                          <select
+                            required={!showCustomInput}
+                            value={showCustomInput ? '__custom__' : (matchedCat?.name || '')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__custom__') {
+                                setCustomCategoryMode(true);
+                                setTutForm((p) => ({ ...p, category: '', subject: '' }));
+                              } else {
+                                setCustomCategoryMode(false);
+                                setTutForm((p) => ({ ...p, category: val, subject: val }));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                          >
+                            <option value="">Select a category...</option>
+                            {levelMatches.length > 0 && (
+                              <optgroup label="Recommended for this level">
+                                {levelMatches.map((c) => (
+                                  <option key={c.id} value={c.name}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {otherCats.length > 0 && (
+                              <optgroup label={levelMatches.length > 0 ? 'All other categories' : 'All categories'}>
+                                {otherCats.map((c) => (
+                                  <option key={c.id} value={c.name}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            <option value="__custom__">+ Other (type custom subject / skill)</option>
+                          </select>
+
+                          {showCustomInput && (
+                            <input
+                              required
+                              type="text"
+                              value={tutForm.category}
+                              onChange={(e) =>
+                                setTutForm((p) => ({ ...p, category: e.target.value, subject: e.target.value }))
+                              }
+                              placeholder="Enter custom subject or skill"
+                              className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -756,32 +907,57 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
 
           {tab === 'tutorials' && (
             <div className="space-y-5">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="text-2xl font-extrabold text-[#172B4D]">My Tutorials</h1>
                   <p className="text-sm text-[#5A6B85] mt-1">Manage all your tutorial listings.</p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingTutId(null);
-                    switchTab('add');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                  onClick={() => goToAddTutorial(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Add Tutorial
                 </button>
               </div>
 
+              {activeSub && tutorialLimit > 0 && (
+                <div className="rounded-2xl border border-[#D8E6FF] bg-[#F1F6FF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0B47A1]">
+                      <span>{activeSub.planName} Plan Allowance</span>
+                      <span className="tabular-nums">
+                        {tutorialsUsed} / {tutorialLimit} tutorials used
+                      </span>
+                    </div>
+                    <div className="mt-2 h-2 w-full rounded-full bg-[#DCEAFE] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#1769E8] transition-all"
+                        style={{ width: `${Math.min(100, (tutorialsUsed / Math.max(1, tutorialLimit)) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                  {tutorialsUsed >= tutorialLimit && (
+                    <button
+                      type="button"
+                      onClick={() => switchTab('subscription')}
+                      className="px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                    >
+                      Upgrade Plan
+                    </button>
+                  )}
+                </div>
+              )}
+
               {tutorials.length === 0 ? (
                 <EmptyState
                   icon={<BookOpen className="w-6 h-6" />}
                   title="No tutorials yet"
-                  description="Create your first tutorial listing. If you don’t have an active subscription yet, you’ll be prompted when publishing."
+                  description="Subscribe to a plan first to start adding and publishing your tutorials."
                   action={
                     <button
                       type="button"
-                      onClick={() => switchTab('add')}
+                      onClick={() => goToAddTutorial(true)}
                       className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold cursor-pointer"
                     >
                       Add First Tutorial
@@ -901,6 +1077,56 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </button>
               </form>
 
+              {/* Incoming Learner Booking & WhatsApp Requests */}
+              <div className="space-y-3">
+                <h2 className="text-base font-bold text-[#172B4D]">
+                  Incoming Booking &amp; WhatsApp Requests ({incomingRequests.length})
+                </h2>
+                {incomingRequests.length === 0 ? (
+                  <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243350] bg-transparent px-5 py-4 text-xs text-[#5A6B85]">
+                    No pending requests right now. When a signed-in learner taps <strong>Book / Request Tutorial</strong> or <strong>Contact Tutor on WhatsApp</strong> on your listing, they appear here for your approval.
+                  </div>
+                ) : (
+                  incomingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#172B4D]">
+                          {req.learnerName}{' '}
+                          <span className="font-normal text-[#5A6B85]">({req.learnerEmail})</span>
+                        </p>
+                        <p className="text-xs text-[#0B47A1] font-medium mt-0.5">
+                          Requested: {req.tutorialTitle || 'General Tutoring'} · {formatDate(req.invitedAt)}
+                        </p>
+                        {req.learnerMessage && (
+                          <p className="text-xs text-[#334155] mt-2 bg-white border border-[#DCE6F5] rounded-xl px-3 py-2">
+                            “{req.learnerMessage}”
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRespondBookingRequest(req.id, 'accepted')}
+                          className="px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                        >
+                          Accept Learner
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRespondBookingRequest(req.id, 'declined')}
+                          className="px-4 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-[#4A5A73] text-xs font-semibold hover:bg-[#F8FAFC] cursor-pointer"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
               {/* Learning Records */}
               <div>
                 <h2 className="text-base font-bold text-[#172B4D] mb-3">Connected Learners</h2>
@@ -908,14 +1134,14 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   <EmptyState
                     icon={<Users className="w-6 h-6" />}
                     title="No connected learners yet"
-                    description="Send an invitation above. Once the learner accepts from their profile, they will appear here."
+                    description="Accept a learner's booking request above or invite a learner by email. Once connected, you can mark tutoring done, assign an exam, and issue certificates."
                   />
                 ) : (
                   <div className="space-y-3">
                     {records.map((rec) => (
                       <div key={rec.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <div className="flex items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
                             <p className="text-sm font-bold text-[#172B4D]">{rec.learnerName}</p>
                             <span className="text-[#94A3B8]">·</span>
                             <StatusText
@@ -927,13 +1153,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                             {rec.tutorialTitle}
                             {rec.completedAt ? ` · Finished ${formatDate(rec.completedAt)}` : ''}
                           </p>
+                          {rec.status === 'active' && (
+                            <p className="text-[11px] text-[#64748B] mt-1">
+                              Finished teaching? Click <strong>Done Tutoring</strong> to unlock the learner’s examination.
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {rec.status === 'active' ? (
                             <button
                               type="button"
                               onClick={() => handleDoneTutoring(rec)}
-                              className="px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                              className="px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
                             >
                               Done Tutoring
                             </button>
@@ -941,7 +1172,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                             <button
                               type="button"
                               onClick={() => setExamRecord(rec)}
-                              className="px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                              className="px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
                             >
                               Create Examination
                             </button>
@@ -956,7 +1187,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                                 tutorialTitle: rec.tutorialTitle,
                               })
                             }
-                            className="px-4 py-2 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-xs font-semibold hover:bg-[#DCEAFE] cursor-pointer"
+                            className="px-4 py-2.5 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-xs font-semibold hover:bg-[#DCEAFE] cursor-pointer"
                           >
                             Manual Certificate
                           </button>
@@ -967,21 +1198,19 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 )}
               </div>
 
-              {/* Pending Invitations */}
-              {connections.filter((c) => c.status === 'pending').length > 0 && (
+              {/* Pending Sent Invitations */}
+              {outgoingInvites.length > 0 && (
                 <div>
-                  <h2 className="text-base font-bold text-[#172B4D] mb-2">Pending Invitations</h2>
+                  <h2 className="text-base font-bold text-[#172B4D] mb-2">Pending Sent Invitations</h2>
                   <div className="divide-y divide-[#E2E8F0] rounded-2xl border border-[#E2E8F0] bg-white">
-                    {connections
-                      .filter((c) => c.status === 'pending')
-                      .map((c) => (
-                        <div key={c.id} className="px-5 py-3.5 flex items-center justify-between text-sm">
-                          <span className="text-[#334155]">
-                            <strong>{c.learnerName}</strong> ({c.learnerEmail}) · {c.tutorialTitle}
-                          </span>
-                          <StatusText label="Awaiting Acceptance" tone="amber" />
-                        </div>
-                      ))}
+                    {outgoingInvites.map((c) => (
+                      <div key={c.id} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+                        <span className="text-[#334155]">
+                          <strong>{c.learnerName}</strong> ({c.learnerEmail}) · {c.tutorialTitle}
+                        </span>
+                        <StatusText label="Awaiting Acceptance" tone="amber" />
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1127,19 +1356,35 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D]">Choose a Subscription Plan</h1>
                 <p className="text-sm text-[#5A6B85] mt-1">
-                  Subscribe to start publishing your tutorials. One active plan covers unlimited tutorial listings.
+                  Subscribe to start adding tutorials. Choose Starter (up to 5 tutorials in 30 days) or Pro (up to 10 tutorials in 30 days).
                 </p>
               </div>
 
               {activeSub && (
-                <div className="rounded-2xl bg-[#F1F6FF] border border-[#60A5FA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
+                <div className="rounded-2xl bg-[#F1F6FF] border border-[#60A5FA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-[#0B47A1] flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4" /> Active: {activeSub.planName} Plan ({formatNaira(activeSub.priceNgn)})
+                      <CheckCircle2 className="w-4 h-4 shrink-0" /> Active: {activeSub.planName} Plan ({formatNaira(activeSub.priceNgn)})
                     </p>
                     <p className="text-xs text-[#334155] mt-0.5">
                       Valid until {formatDate(activeSub.expiresAt)} · Renewing early adds time onto your current expiration date.
                     </p>
+                    {tutorialLimit > 0 && (
+                      <div className="mt-3 max-w-sm">
+                        <div className="flex items-center justify-between text-xs font-semibold text-[#0B47A1]">
+                          <span>Tutorial slots used</span>
+                          <span className="tabular-nums">
+                            {tutorialsUsed} / {tutorialLimit}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2 w-full rounded-full bg-[#DCEAFE] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#1769E8] transition-all"
+                            style={{ width: `${Math.min(100, (tutorialsUsed / Math.max(1, tutorialLimit)) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1150,7 +1395,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-3xl">
                 {plans.map((plan) => (
                   <div
                     key={plan.id}
@@ -1170,6 +1415,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                       {formatNaira(plan.priceNgn)}
                     </p>
                     <p className="text-xs text-[#64748B] mt-0.5">per {plan.durationDays} days</p>
+                    <p className="text-sm font-bold text-[#1769E8] mt-2">
+                      Up to {plan.maxTutorials || 5} tutorials
+                    </p>
 
                     <ul className="mt-5 space-y-2.5 flex-1">
                       {plan.features.map((f) => (
@@ -1190,7 +1438,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                           : 'bg-[#F1F6FF] text-[#0B47A1] hover:bg-[#DCEAFE]'
                       }`}
                     >
-                      {activeSub ? `Renew (${plan.name})` : `Subscribe`}
+                      {activeSub ? `Select ${plan.name}` : `Subscribe to ${plan.name}`}
                     </button>
                   </div>
                 ))}
@@ -1249,7 +1497,16 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <ImageUploadField
                   label="Profile Picture"
                   value={profForm.avatarUrl}
-                  onChange={(url) => setProfForm((p) => ({ ...p, avatarUrl: url }))}
+                  helper="PNG, JPEG, or WebP — saves automatically as soon as it uploads."
+                  onChange={async (url) => {
+                    setProfForm((p) => ({ ...p, avatarUrl: url }));
+                    await apiRequest('/api/auth/profile', {
+                      method: 'PUT',
+                      body: JSON.stringify({ avatarUrl: url }),
+                    });
+                    await refreshMe();
+                    toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
+                  }}
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1330,8 +1587,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           )}
 
           {tab === 'settings' && (
-            <div className="max-w-xl space-y-4">
+            <div className="max-w-xl space-y-5">
               <h1 className="text-2xl font-extrabold text-[#172B4D]">Settings</h1>
+              <ThemeToggleCard />
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3">
                 <p className="text-sm text-[#334155]">
                   Signed in as <strong>{user.email}</strong>. You can use this same account to find tutors, manage your learner records, and teach.

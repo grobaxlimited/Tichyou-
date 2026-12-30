@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,11 +11,16 @@ import {
   buildTutorialCardView,
   enforceSingleAdminUid,
   ensureEducationalTaxonomyAndLocations,
+  ensureStarterAndProPlans,
   getActiveSubscription,
   getDb,
   getPublicVisibleTutorials,
+  getTutorTutorialUsage,
   hasAdminConfigured,
+  purgeAllMockUserData,
   reactivateEligibleTutorTutorials,
+  registerDbSaveListener,
+  restoreOrphanedApprovedTutorProfiles,
   runSubscriptionLifecycleSweep,
   saveDb,
   toPublicUser,
@@ -28,6 +34,13 @@ import {
   testSupabaseConnection,
   verifySupabaseAccessToken,
 } from './server/supabase';
+import {
+  checkSupabaseSchemaReady,
+  deleteSupabaseRow,
+  hydrateFromSupabaseIfAvailable,
+  scheduleSupabaseSync,
+  syncDatabaseToSupabase,
+} from './server/supabaseStore';
 import {
   UPLOADS_DIR,
   ensureDirectories,
@@ -78,7 +91,10 @@ function formatPublicLocation(city?: string, lga?: string, state?: string, fallb
 
 interface AuthedRequest extends Request {
   user?: UserEntity;
+  supabaseAccessToken?: string;
 }
+
+const requestAuthStore = new AsyncLocalStorage<{ supabaseAccessToken?: string }>();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -121,26 +137,187 @@ app.post('/api/webhooks/paystack', express.raw({ type: 'application/json' }), (r
   }
 });
 
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '10mb' }));
 
-// Attach user if Bearer token is valid
-function parseAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
-  const header = req.headers.authorization;
-  if (header && header.startsWith('Bearer ')) {
-    const token = header.slice(7).trim();
-    const verified = verifySessionToken(token);
-    if (verified) {
-      const db = getDb();
-      const user = db.users.find((u) => u.id === verified.sub);
-      if (user && user.status === 'active') {
-        // Never allow any non-matching UID to carry an admin session
-        if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
+// Reusable helper: sync a verified Supabase Auth user into the local store
+// Strictly enforces single ALLOWED_ADMIN_SUPABASE_UID for admin role.
+function upsertUserFromSupabase(
+  supabaseUser: {
+    id: string;
+    email?: string;
+    created_at?: string;
+    user_metadata?: Record<string, unknown>;
+  },
+  extraProfile?: {
+    fullName?: string;
+    phone?: string;
+    state?: string;
+    lga?: string;
+    city?: string;
+  },
+  recordLoginAudit = false
+): { user: UserEntity } | { error: string; status: number } {
+  const email = safeEmail(supabaseUser.email || '');
+  if (!email) {
+    return { error: 'Verified account email is required.', status: 401 };
+  }
+
+  const db = getDb();
+  const meta = (supabaseUser.user_metadata || {}) as {
+    full_name?: string;
+    phone?: string;
+    state?: string;
+    lga?: string;
+    city?: string;
+  };
+  const isAdmin = isAllowedAdminUid(supabaseUser.id);
+  const fullName =
+    safeText(extraProfile?.fullName, 120) ||
+    safeText(meta.full_name, 120) ||
+    (isAdmin ? 'Grobaax Administrator' : email.split('@')[0]);
+  const phone = safeText(extraProfile?.phone, 30) || safeText(meta.phone, 30) || undefined;
+  const state = safeText(extraProfile?.state, 60) || safeText(meta.state, 60) || undefined;
+  const lga = safeText(extraProfile?.lga, 80) || safeText(meta.lga, 80) || undefined;
+  const city = safeText(extraProfile?.city, 80) || safeText(meta.city, 80) || undefined;
+  const location = formatPublicLocation(city, lga, state, '');
+
+  if (isAdmin) {
+    enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+  }
+
+  let user = db.users.find((u) => u.id.toLowerCase() === supabaseUser.id.toLowerCase());
+  if (!user && !isAdmin) {
+    const emailMatch = db.users.find((u) => u.email.toLowerCase() === email && u.role !== 'admin');
+    if (emailMatch && !isAllowedAdminUid(emailMatch.id)) {
+      user = emailMatch;
+    }
+  }
+
+  if (!user) {
+    user = {
+      id: supabaseUser.id,
+      fullName,
+      email,
+      passwordHash: 'supabase-auth',
+      role: isAdmin ? 'admin' : 'learner',
+      status: 'active',
+      phone,
+      state,
+      lga,
+      city,
+      location: location || undefined,
+      createdAt: supabaseUser.created_at || new Date().toISOString(),
+    };
+    db.users.push(user);
+    if (isAdmin) {
+      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
+        db.adminUsers.push({
+          id: 'admr_supabase_primary',
+          userId: ALLOWED_ADMIN_SUPABASE_UID,
+          email,
+          fullName: user.fullName,
+          createdAt: new Date().toISOString(),
+          source: 'supabase_uid',
+        });
+      }
+      if (recordLoginAudit) {
+        addAuditLog(user, 'ADMIN_SUPABASE_LOGIN', 'admin', user.id, 'Authorized administrator signed in via Supabase Auth.');
+      }
+    } else {
+      addNotification(
+        user.id,
+        'welcome',
+        'Welcome to Grobaax',
+        'Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.',
+        '/search'
+      );
+    }
+    saveDb();
+  } else {
+    let dirty = false;
+    if (user.status === 'suspended' && !isAdmin) {
+      return { error: 'Your account has been suspended. Please contact support.', status: 403 };
+    }
+    if (isAdmin) {
+      if (user.role !== 'admin') { user.role = 'admin'; dirty = true; }
+      if (user.status !== 'active') { user.status = 'active'; dirty = true; }
+      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
+        db.adminUsers.push({
+          id: 'admr_supabase_primary',
+          userId: ALLOWED_ADMIN_SUPABASE_UID,
+          email,
+          fullName: user.fullName,
+          createdAt: new Date().toISOString(),
+          source: 'supabase_uid',
+        });
+        dirty = true;
+      }
+    } else if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
+      user.role = 'learner';
+      dirty = true;
+    }
+    if (user.email !== email) { user.email = email; dirty = true; }
+    if (!user.fullName && fullName) { user.fullName = fullName; dirty = true; }
+    if (!user.phone && phone) { user.phone = phone; dirty = true; }
+    if (!user.state && state) { user.state = state; dirty = true; }
+    if (!user.lga && lga) { user.lga = lga; dirty = true; }
+    if (!user.city && city) { user.city = city; dirty = true; }
+    if (!user.location && location) { user.location = location; dirty = true; }
+    if (user.passwordHash !== 'supabase-auth') { user.passwordHash = 'supabase-auth'; dirty = true; }
+    if (dirty) saveDb();
+  }
+
+  return { user };
+}
+
+// Attach user if Bearer token is a valid local session token OR a verified Supabase Auth JWT.
+// Verifying Supabase JWTs as fallback ensures logged-in users remain recognized seamlessly
+// even after server restarts.
+async function parseAuth(req: AuthedRequest, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ') && req.path.startsWith('/api/')) {
+      const token = header.slice(7).trim();
+      if (!token) {
+        next();
+        return;
+      }
+      const verified = verifySessionToken(token);
+      if (verified) {
+        const db = getDb();
+        const user = db.users.find((u) => u.id === verified.sub);
+        if (user && user.status === 'active') {
+          // Never allow any non-matching UID to carry an admin session
+          if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
+            next();
+            return;
+          }
+          req.user = user;
           next();
           return;
         }
-        req.user = user;
+      }
+
+      // Fallback: if token looks like a JWT (3 segments), verify directly with Supabase Auth
+      if (token.split('.').length === 3) {
+        const supabaseUser = await verifySupabaseAccessToken(token);
+        if (supabaseUser && supabaseUser.id) {
+          const synced = upsertUserFromSupabase(supabaseUser);
+          if ('user' in synced && synced.user.status === 'active') {
+            if (synced.user.role === 'admin' && !isAllowedAdminUid(synced.user.id)) {
+              next();
+              return;
+            }
+            req.user = synced.user;
+            req.supabaseAccessToken = token;
+            requestAuthStore.run({ supabaseAccessToken: token }, () => next());
+            return;
+          }
+        }
       }
     }
+  } catch {
+    // Treat failed verification as unauthenticated; protected routes return 401
   }
   next();
 }
@@ -210,6 +387,7 @@ function activateVerifiedPayment(
     planName: plan.name,
     billingCycle: plan.billingCycle,
     priceNgn: payment.amountNgn,
+    maxTutorials: Math.max(1, plan.maxTutorials || 5),
     status: 'active',
     startedAt: nowIso,
     expiresAt,
@@ -256,6 +434,16 @@ app.get('/api/uploads/:filename', (req: Request, res: Response) => {
     res.status(404).json({ error: 'File not found.' });
     return;
   }
+  const ext = path.extname(filename).toLowerCase();
+  const mimeMap: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+  };
+  if (mimeMap[ext]) {
+    res.setHeader('Content-Type', mimeMap[ext]);
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(resolved);
@@ -283,6 +471,41 @@ app.get('/api/supabase/health', async (_req, res) => {
       missingVars: [],
       checkedAt: new Date().toISOString(),
       error: err instanceof Error ? err.message : 'Unexpected error testing Supabase connection.',
+    });
+  }
+});
+
+app.get('/api/supabase/schema-status', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const status = await checkSupabaseSchemaReady(true);
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({
+      configured: false,
+      connected: false,
+      tablesReady: false,
+      existingTables: [],
+      missingTables: [],
+      hasServerKey: false,
+      storageMode: 'local_atomic_mirror',
+      checkedAt: new Date().toISOString(),
+      lastSyncAt: null,
+      lastSyncError: err instanceof Error ? err.message : 'Unable to check Supabase schema status.',
+    });
+  }
+});
+
+app.post('/api/admin/supabase/sync-all', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const result = await syncDatabaseToSupabase(getDb(), req.supabaseAccessToken);
+    res.status(result.tablesReady ? 200 : 409).json(result);
+  } catch (err) {
+    res.status(500).json({
+      tablesReady: false,
+      mode: 'none',
+      syncedTables: [],
+      errors: [{ table: 'sync', message: err instanceof Error ? err.message : 'Unexpected sync error.' }],
     });
   }
 });
@@ -717,115 +940,25 @@ app.post('/api/auth/supabase/sync', async (req: Request, res: Response) => {
     return;
   }
 
-  const db = getDb();
-  const email = safeEmail(supabaseUser.email);
-  const meta = (supabaseUser.user_metadata || {}) as {
-    full_name?: string;
-    phone?: string;
-    state?: string;
-    lga?: string;
-    city?: string;
-  };
-  const isAdmin = isAllowedAdminUid(supabaseUser.id);
-  const fullName =
-    safeText(req.body?.fullName, 120) ||
-    safeText(meta.full_name, 120) ||
-    (isAdmin ? 'Grobaax Administrator' : email.split('@')[0]);
-  const phone = safeText(req.body?.phone, 30) || safeText(meta.phone, 30) || undefined;
-  const state = safeText(req.body?.state, 60) || safeText(meta.state, 60) || undefined;
-  const lga = safeText(req.body?.lga, 80) || safeText(meta.lga, 80) || undefined;
-  const city = safeText(req.body?.city, 80) || safeText(meta.city, 80) || undefined;
-  const location = formatPublicLocation(city, lga, state, '');
+  const result = upsertUserFromSupabase(
+    supabaseUser,
+    {
+      fullName: req.body?.fullName,
+      phone: req.body?.phone,
+      state: req.body?.state,
+      lga: req.body?.lga,
+      city: req.body?.city,
+    },
+    true
+  );
 
-  if (isAdmin) {
-    enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
   }
 
-  // Match strictly by Supabase UID first
-  let user = db.users.find((u) => u.id.toLowerCase() === supabaseUser.id.toLowerCase());
-  if (!user && !isAdmin) {
-    // Allow linking a non-admin local user with the same email (never allowing admin escalation)
-    const emailMatch = db.users.find((u) => u.email.toLowerCase() === email && u.role !== 'admin');
-    if (emailMatch && !isAllowedAdminUid(emailMatch.id)) {
-      user = emailMatch;
-    }
-  }
-
-  if (!user) {
-    user = {
-      id: supabaseUser.id,
-      fullName,
-      email,
-      passwordHash: 'supabase-auth',
-      role: isAdmin ? 'admin' : 'learner',
-      status: 'active',
-      phone,
-      state,
-      lga,
-      city,
-      location: location || undefined,
-      createdAt: supabaseUser.created_at || new Date().toISOString(),
-    };
-    db.users.push(user);
-    if (isAdmin) {
-      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
-        db.adminUsers.push({
-          id: 'admr_supabase_primary',
-          userId: ALLOWED_ADMIN_SUPABASE_UID,
-          email,
-          fullName: user.fullName,
-          createdAt: new Date().toISOString(),
-          source: 'supabase_uid',
-        });
-      }
-      addAuditLog(user, 'ADMIN_SUPABASE_LOGIN', 'admin', user.id, 'Authorized administrator signed in via Supabase Auth.');
-    } else {
-      addNotification(
-        user.id,
-        'welcome',
-        'Welcome to Grobaax',
-        'Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.',
-        '/search'
-      );
-    }
-    saveDb();
-  } else {
-    let dirty = false;
-    if (user.status === 'suspended' && !isAdmin) {
-      res.status(403).json({ error: 'Your account has been suspended. Please contact support.' });
-      return;
-    }
-    if (isAdmin) {
-      if (user.role !== 'admin') { user.role = 'admin'; dirty = true; }
-      if (user.status !== 'active') { user.status = 'active'; dirty = true; }
-      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
-        db.adminUsers.push({
-          id: 'admr_supabase_primary',
-          userId: ALLOWED_ADMIN_SUPABASE_UID,
-          email,
-          fullName: user.fullName,
-          createdAt: new Date().toISOString(),
-          source: 'supabase_uid',
-        });
-        dirty = true;
-      }
-    } else if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
-      user.role = 'learner';
-      dirty = true;
-    }
-    if (user.email !== email) { user.email = email; dirty = true; }
-    if (!user.fullName && fullName) { user.fullName = fullName; dirty = true; }
-    if (!user.phone && phone) { user.phone = phone; dirty = true; }
-    if (!user.state && state) { user.state = state; dirty = true; }
-    if (!user.lga && lga) { user.lga = lga; dirty = true; }
-    if (!user.city && city) { user.city = city; dirty = true; }
-    if (!user.location && location) { user.location = location; dirty = true; }
-    if (user.passwordHash !== 'supabase-auth') { user.passwordHash = 'supabase-auth'; dirty = true; }
-    if (dirty) saveDb();
-  }
-
-  const token = signSessionToken(user.id, user.role);
-  res.json({ token, user: toPublicUser(user) });
+  const token = signSessionToken(result.user.id, result.user.role);
+  res.json({ token, user: toPublicUser(result.user) });
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -854,6 +987,12 @@ app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res: Response) =>
   if (avatarUrl !== undefined) {
     if (avatarUrl === '' || isValidSafeImageUrl(avatarUrl)) {
       user.avatarUrl = avatarUrl || undefined;
+      // Keep tutor profile photo aligned when a user updates their account photo
+      const tutorProfile = db.tutorProfiles.find((p) => p.userId === user.id);
+      if (tutorProfile) {
+        tutorProfile.avatarUrl = avatarUrl || undefined;
+        tutorProfile.updatedAt = new Date().toISOString();
+      }
     } else {
       res.status(400).json({ error: 'Invalid avatar image URL.' });
       return;
@@ -1082,6 +1221,11 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
     status: 'pending',
     submittedAt: new Date().toISOString(),
   };
+
+  // Persist uploaded profile picture onto the user's account so it shows everywhere immediately
+  if (avatarUrl && isValidSafeImageUrl(avatarUrl)) {
+    user.avatarUrl = avatarUrl;
+  }
 
   db.tutorApplications.unshift(application);
   addNotification(
@@ -1409,12 +1553,16 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
 app.get('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response) => {
   runSubscriptionLifecycleSweep();
   const db = getDb();
+  const usage = getTutorTutorialUsage(req.user!.id);
   const list = db.tutorials
     .filter((t) => t.tutorUserId === req.user!.id)
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   res.json({
     tutorials: list,
-    hasActiveSubscription: Boolean(getActiveSubscription(req.user!.id)),
+    hasActiveSubscription: Boolean(usage.activeSub),
+    tutorialLimit: usage.limit,
+    tutorialsUsed: usage.used,
+    tutorialsRemaining: usage.remaining,
   });
 });
 
@@ -1431,11 +1579,20 @@ app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response
   }
 
   const desiredStatus = req.body?.status === 'draft' ? 'draft' : 'published';
-  const activeSub = getActiveSubscription(user.id);
-  if (desiredStatus === 'published' && !activeSub) {
+  const usage = getTutorTutorialUsage(user.id);
+  if (!usage.activeSub) {
     res.status(402).json({
       code: 'SUBSCRIPTION_REQUIRED',
-      error: 'Please activate a tutor subscription to publish your tutorial.',
+      error: 'Please subscribe to a plan before adding tutorials.',
+    });
+    return;
+  }
+  if (usage.used >= usage.limit) {
+    res.status(403).json({
+      code: 'TUTORIAL_LIMIT_REACHED',
+      error: `Your ${usage.activeSub.planName} plan allows up to ${usage.limit} tutorial${usage.limit === 1 ? '' : 's'} per period. Upgrade your plan to list more.`,
+      limit: usage.limit,
+      used: usage.used,
     });
     return;
   }
@@ -1557,12 +1714,22 @@ app.patch('/api/tutor/tutorials/:id/status', requireAuth, (req: AuthedRequest, r
     return;
   }
   const action = req.body?.status === 'published' ? 'published' : 'unpublished';
-  if (action === 'published' && !getActiveSubscription(user.id)) {
-    res.status(402).json({
-      code: 'SUBSCRIPTION_REQUIRED',
-      error: 'An active subscription is required to publish tutorials.',
-    });
-    return;
+  if (action === 'published') {
+    const usage = getTutorTutorialUsage(user.id);
+    if (!usage.activeSub) {
+      res.status(402).json({
+        code: 'SUBSCRIPTION_REQUIRED',
+        error: 'An active subscription is required to publish tutorials.',
+      });
+      return;
+    }
+    if (tut.status !== 'published' && usage.publishedCount >= usage.limit) {
+      res.status(403).json({
+        code: 'TUTORIAL_LIMIT_REACHED',
+        error: `Your ${usage.activeSub.planName} plan allows up to ${usage.limit} published tutorial${usage.limit === 1 ? '' : 's'}. Upgrade your plan to publish more.`,
+      });
+      return;
+    }
   }
   tut.status = action;
   tut.updatedAt = new Date().toISOString();
@@ -1572,13 +1739,15 @@ app.patch('/api/tutor/tutorials/:id/status', requireAuth, (req: AuthedRequest, r
 
 app.delete('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Response) => {
   const db = getDb();
-  const idx = db.tutorials.findIndex((t) => t.id === req.params.id && t.tutorUserId === req.user!.id);
+  const tutId = String(req.params.id);
+  const idx = db.tutorials.findIndex((t) => t.id === tutId && t.tutorUserId === req.user!.id);
   if (idx === -1) {
     res.status(404).json({ error: 'Tutorial not found.' });
     return;
   }
   db.tutorials.splice(idx, 1);
   saveDb();
+  void deleteSupabaseRow('tutorials', tutId, req.supabaseAccessToken);
   res.json({ ok: true });
 });
 
@@ -1646,6 +1815,7 @@ app.post('/api/tutor/learners/invite', requireAuth, (req: AuthedRequest, res: Re
     learnerEmail: learner.email,
     tutorialId: tutorial?.id,
     tutorialTitle: tutorial?.title || 'General Tutoring',
+    initiatedBy: 'tutor' as const,
     status: 'pending' as const,
     invitedAt: new Date().toISOString(),
   };
@@ -1720,6 +1890,155 @@ app.get('/api/learner/dashboard', requireAuth, (req: AuthedRequest, res: Respons
   res.json({ connections, learningRecords, examinations: exams, certificates });
 });
 
+app.post('/api/learner/connections/request', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const learner = req.user!;
+  const tutorProfileId = safeText(req.body?.tutorProfileId, 80);
+  const tutorialId = safeText(req.body?.tutorialId, 80);
+  const source = req.body?.source === 'whatsapp' ? 'whatsapp' : 'booking';
+  const rawMessage = safeText(req.body?.message, 400);
+  const learnerMessage =
+    rawMessage || (source === 'whatsapp' ? 'Contacted you via WhatsApp.' : '');
+
+  if (!tutorProfileId) {
+    res.status(400).json({ error: 'Please select a tutor to book.' });
+    return;
+  }
+
+  const profile = db.tutorProfiles.find((p) => p.id === tutorProfileId && p.status === 'approved');
+  if (!profile) {
+    res.status(404).json({ error: 'Tutor profile not found or currently unavailable.' });
+    return;
+  }
+  if (profile.userId === learner.id) {
+    res.status(400).json({ error: 'You cannot book your own tutorial.' });
+    return;
+  }
+
+  let tutorial = undefined;
+  if (tutorialId) {
+    tutorial = db.tutorials.find(
+      (t) => t.id === tutorialId && t.tutorProfileId === profile.id && t.status === 'published'
+    );
+    if (!tutorial) {
+      res.status(404).json({ error: 'Selected tutorial is no longer available.' });
+      return;
+    }
+  }
+
+  const existing = db.tutorLearnerConnections.find(
+    (c) =>
+      c.tutorUserId === profile.userId &&
+      c.learnerUserId === learner.id &&
+      (c.tutorialId || '') === (tutorial?.id || '') &&
+      c.status !== 'declined'
+  );
+  if (existing) {
+    if (source === 'whatsapp') {
+      res.status(200).json({ connection: existing, alreadyExists: true });
+      return;
+    }
+    res.status(409).json({
+      error:
+        existing.status === 'accepted'
+          ? 'You are already connected with this tutor for this tutorial.'
+          : 'A booking request or invitation is already pending for this tutorial.',
+      connection: existing,
+    });
+    return;
+  }
+
+  const connection = {
+    id: generateId('conn'),
+    tutorUserId: profile.userId,
+    tutorProfileId: profile.id,
+    tutorName: profile.fullName,
+    learnerUserId: learner.id,
+    learnerName: learner.fullName,
+    learnerEmail: learner.email,
+    tutorialId: tutorial?.id,
+    tutorialTitle: tutorial?.title || 'General Tutoring',
+    initiatedBy: 'learner' as const,
+    learnerMessage: learnerMessage || undefined,
+    status: 'pending' as const,
+    invitedAt: new Date().toISOString(),
+  };
+  db.tutorLearnerConnections.unshift(connection);
+
+  addNotification(
+    profile.userId,
+    source === 'whatsapp' ? 'whatsapp_inquiry' : 'booking_request',
+    source === 'whatsapp' ? 'New WhatsApp inquiry — approve learner' : 'New learner booking request',
+    source === 'whatsapp'
+      ? `${learner.fullName} clicked Contact on WhatsApp for "${connection.tutorialTitle}". Accept them in My Learners to add them to your list.`
+      : `${learner.fullName} requested to book "${connection.tutorialTitle}". Review and accept in My Learners to add them to your list.`,
+    '/tutor/learners'
+  );
+  saveDb();
+  res.status(201).json({ connection, alreadyExists: false });
+});
+
+app.post('/api/tutor/learners/requests/:id/respond', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const conn = db.tutorLearnerConnections.find(
+    (c) => c.id === req.params.id && c.tutorUserId === req.user!.id
+  );
+  if (!conn) {
+    res.status(404).json({ error: 'Booking request not found.' });
+    return;
+  }
+  if (conn.initiatedBy !== 'learner') {
+    res.status(403).json({ error: 'Only learner booking requests can be approved by the tutor.' });
+    return;
+  }
+  if (conn.status !== 'pending') {
+    res.status(400).json({ error: 'This booking request has already been handled.' });
+    return;
+  }
+
+  const decision = req.body?.decision === 'accepted' ? 'accepted' : 'declined';
+  const nowIso = new Date().toISOString();
+  conn.status = decision;
+  conn.respondedAt = nowIso;
+
+  let record = null;
+  if (decision === 'accepted') {
+    record = {
+      id: generateId('lrec'),
+      connectionId: conn.id,
+      tutorUserId: conn.tutorUserId,
+      tutorProfileId: conn.tutorProfileId,
+      tutorName: conn.tutorName,
+      learnerUserId: conn.learnerUserId,
+      learnerName: conn.learnerName,
+      tutorialId: conn.tutorialId || 'general',
+      tutorialTitle: conn.tutorialTitle || 'General Tutoring',
+      status: 'active' as const,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.learningRecords.unshift(record);
+    addNotification(
+      conn.learnerUserId,
+      'booking_accepted',
+      'Booking request accepted!',
+      `${conn.tutorName} added you as a learner for "${conn.tutorialTitle}". Your progress, exams, and certificates will appear in My Tutorials.`,
+      '/profile/learning'
+    );
+  } else {
+    addNotification(
+      conn.learnerUserId,
+      'booking_declined',
+      'Booking request update',
+      `${conn.tutorName} was unable to accept your booking request for "${conn.tutorialTitle}" at this time.`,
+      '/profile/learning'
+    );
+  }
+
+  saveDb();
+  res.json({ connection: conn, learningRecord: record });
+});
+
 app.post('/api/learner/connections/:id/respond', requireAuth, (req: AuthedRequest, res: Response) => {
   const db = getDb();
   const conn = db.tutorLearnerConnections.find(
@@ -1727,6 +2046,10 @@ app.post('/api/learner/connections/:id/respond', requireAuth, (req: AuthedReques
   );
   if (!conn) {
     res.status(404).json({ error: 'Invitation not found.' });
+    return;
+  }
+  if (conn.initiatedBy === 'learner') {
+    res.status(403).json({ error: 'Waiting for your tutor to confirm this booking request.' });
     return;
   }
   if (conn.status !== 'pending') {
@@ -2534,6 +2857,7 @@ app.post('/api/admin/subscriptions/manual', requireAdmin, (req: AuthedRequest, r
     planName: plan.name,
     billingCycle: plan.billingCycle,
     priceNgn: plan.priceNgn,
+    maxTutorials: Math.max(1, plan.maxTutorials || 5),
     status: 'active' as const,
     startedAt: nowIso,
     expiresAt,
@@ -2585,6 +2909,7 @@ app.post('/api/admin/plans', requireAdmin, (req: AuthedRequest, res: Response) =
     : 'monthly') as BillingCycle;
   const priceNgn = Math.max(100, Number(req.body?.priceNgn) || 2000);
   const durationDays = Math.max(1, Number(req.body?.durationDays) || 30);
+  const maxTutorials = Math.max(1, Math.min(1000, Math.round(Number(req.body?.maxTutorials) || 5)));
   const features = safeStringList(req.body?.features, 10, 120);
   const isActive = req.body?.isActive !== false;
   const isRecommended = Boolean(req.body?.isRecommended);
@@ -2600,14 +2925,15 @@ app.post('/api/admin/plans', requireAdmin, (req: AuthedRequest, res: Response) =
     billingCycle,
     priceNgn,
     durationDays,
-    features: features.length ? features : ['Publish unlimited tutorials'],
+    maxTutorials,
+    features: features.length ? features : [`List up to ${maxTutorials} different tutorials in ${durationDays} days`],
     isActive,
     isRecommended,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
   db.subscriptionPlans.push(plan);
-  addAuditLog(req.user!, 'PLAN_CREATED', 'subscriptionPlan', plan.id, `Created plan ${name} (₦${priceNgn}).`);
+  addAuditLog(req.user!, 'PLAN_CREATED', 'subscriptionPlan', plan.id, `Created plan ${name} (₦${priceNgn}, ${maxTutorials} tutorials / ${durationDays} days).`);
   saveDb();
   res.status(201).json({ plan });
 });
@@ -2623,11 +2949,14 @@ app.put('/api/admin/plans/:id', requireAdmin, (req: AuthedRequest, res: Response
   if (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)) plan.billingCycle = req.body.billingCycle;
   if (req.body?.priceNgn !== undefined) plan.priceNgn = Math.max(100, Number(req.body.priceNgn) || plan.priceNgn);
   if (req.body?.durationDays !== undefined) plan.durationDays = Math.max(1, Number(req.body.durationDays) || plan.durationDays);
+  if (req.body?.maxTutorials !== undefined) {
+    plan.maxTutorials = Math.max(1, Math.min(1000, Math.round(Number(req.body.maxTutorials) || plan.maxTutorials || 5)));
+  }
   if (req.body?.features !== undefined) plan.features = safeStringList(req.body.features, 10, 120);
   if (req.body?.isActive !== undefined) plan.isActive = Boolean(req.body.isActive);
   if (req.body?.isRecommended !== undefined) plan.isRecommended = Boolean(req.body.isRecommended);
   plan.updatedAt = new Date().toISOString();
-  addAuditLog(req.user!, 'PLAN_UPDATED', 'subscriptionPlan', plan.id, `Updated plan ${plan.name} (₦${plan.priceNgn}).`);
+  addAuditLog(req.user!, 'PLAN_UPDATED', 'subscriptionPlan', plan.id, `Updated plan ${plan.name} (₦${plan.priceNgn}, ${plan.maxTutorials || 5} tutorials / ${plan.durationDays} days).`);
   saveDb();
   res.json({ plan });
 });
@@ -2728,9 +3057,11 @@ app.post('/api/admin/categories', requireAdmin, (req: AuthedRequest, res: Respon
 
 app.delete('/api/admin/categories/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
   const db = getDb();
-  db.categories = db.categories.filter((c) => c.id !== req.params.id);
-  addAuditLog(req.user!, 'CATEGORY_DELETED', 'category', req.params.id, `Deleted category ${req.params.id}.`);
+  const catId = String(req.params.id);
+  db.categories = db.categories.filter((c) => c.id !== catId);
+  addAuditLog(req.user!, 'CATEGORY_DELETED', 'category', catId, `Deleted category ${catId}.`);
   saveDb();
+  void deleteSupabaseRow('categories', catId, req.supabaseAccessToken);
   res.json({ ok: true });
 });
 
@@ -2759,8 +3090,10 @@ app.post('/api/admin/subjects', requireAdmin, (req: AuthedRequest, res: Response
 
 app.delete('/api/admin/subjects/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
   const db = getDb();
-  db.subjects = (db.subjects || []).filter((s) => s.id !== req.params.id);
+  const subId = String(req.params.id);
+  db.subjects = (db.subjects || []).filter((s) => s.id !== subId);
   saveDb();
+  void deleteSupabaseRow('subjects', subId, req.supabaseAccessToken);
   res.json({ ok: true });
 });
 
@@ -2789,8 +3122,10 @@ app.post('/api/admin/exam-types', requireAdmin, (req: AuthedRequest, res: Respon
 
 app.delete('/api/admin/exam-types/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
   const db = getDb();
-  db.examTypes = (db.examTypes || []).filter((e) => e.id !== req.params.id);
+  const extId = String(req.params.id);
+  db.examTypes = (db.examTypes || []).filter((e) => e.id !== extId);
   saveDb();
+  void deleteSupabaseRow('exam_types', extId, req.supabaseAccessToken);
   res.json({ ok: true });
 });
 
@@ -2983,10 +3318,46 @@ app.get('/sitemap.xml', (req, res) => {
 // Boot & Vite middleware / static serving
 async function startServer() {
   ensureDirectories();
-  getDb();
+  const db = getDb();
+  purgeAllMockUserData();
+  const restoredProfiles = restoreOrphanedApprovedTutorProfiles();
+  if (restoredProfiles > 0) {
+    console.log(`Restored ${restoredProfiles} approved tutor profile(s) from application records.`);
+  }
   enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
   ensureEducationalTaxonomyAndLocations();
+  ensureStarterAndProPlans();
   runSubscriptionLifecycleSweep();
+
+  // Wire automatic write-through persistence to Supabase PostgreSQL whenever tables are live
+  registerDbSaveListener((snapshot) => {
+    const token = requestAuthStore.getStore()?.supabaseAccessToken;
+    scheduleSupabaseSync(snapshot, token);
+  });
+
+  // Non-blocking boot check & optional hydration when SUPABASE_SECRET_KEY + tables exist
+  void (async () => {
+    try {
+      const hydration = await hydrateFromSupabaseIfAvailable(db);
+      if (hydration.hydrated && hydration.mergedCount > 0) {
+        saveDb({ skipSync: true });
+        console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
+      }
+      const schemaStatus = await checkSupabaseSchemaReady(true);
+      if (schemaStatus.tablesReady) {
+        console.log(`Supabase PostgreSQL persistence active (${schemaStatus.storageMode}).`);
+        if (schemaStatus.hasServerKey) {
+          await syncDatabaseToSupabase(db);
+        }
+      } else if (schemaStatus.configured) {
+        console.log(
+          `Supabase connected — waiting for supabase/schema.sql (${schemaStatus.missingTables.length} table(s) not yet created). Local atomic mirror is active.`
+        );
+      }
+    } catch {
+      // Never block server startup if Supabase is unreachable
+    }
+  })();
 
   // Automated subscription lifecycle scheduler (runs every 60 seconds)
   setInterval(() => {

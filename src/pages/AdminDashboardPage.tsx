@@ -91,6 +91,7 @@ export function AdminDashboardPage() {
     billingCycle: 'monthly' as SubscriptionPlan['billingCycle'],
     priceNgn: 2000,
     durationDays: 30,
+    maxTutorials: 5,
     features: '',
     isActive: true,
     isRecommended: false,
@@ -641,7 +642,8 @@ export function AdminDashboardPage() {
                       billingCycle: 'monthly',
                       priceNgn: 2000,
                       durationDays: 30,
-                      features: 'Publish unlimited tutorials, Connect learners, Issue certificates',
+                      maxTutorials: 5,
+                      features: 'List up to 5 different tutorials in 30 days, Connect learners, Issue certificates',
                       isActive: true,
                       isRecommended: false,
                     });
@@ -653,7 +655,7 @@ export function AdminDashboardPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {plans.map((p) => (
                   <div key={p.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
                     <div className="flex items-center justify-between">
@@ -661,7 +663,9 @@ export function AdminDashboardPage() {
                       <StatusText label={p.isActive ? 'Available' : 'Hidden'} tone={p.isActive ? 'blue' : 'slate'} />
                     </div>
                     <p className="text-2xl font-extrabold font-mono text-[#1769E8] mt-1 tabular-nums">{formatNaira(p.priceNgn)}</p>
-                    <p className="text-xs text-[#64748B]">{p.durationDays} days · {p.billingCycle}</p>
+                    <p className="text-xs text-[#64748B]">
+                      {p.durationDays} days · Up to {p.maxTutorials || 5} tutorials
+                    </p>
                     <button
                       type="button"
                       onClick={() => {
@@ -671,6 +675,7 @@ export function AdminDashboardPage() {
                           billingCycle: p.billingCycle,
                           priceNgn: p.priceNgn,
                           durationDays: p.durationDays,
+                          maxTutorials: p.maxTutorials || 5,
                           features: p.features.join(', '),
                           isActive: p.isActive,
                           isRecommended: Boolean(p.isRecommended),
@@ -1128,6 +1133,10 @@ export function AdminDashboardPage() {
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration (days)</label>
               <input required type="number" min={1} value={planForm.durationDays} onChange={(e) => setPlanForm({ ...planForm, durationDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#CBD5E1] px-3 py-2 text-sm font-mono tabular-nums" />
             </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Tutorial Limit (max tutorials)</label>
+              <input required type="number" min={1} max={1000} value={planForm.maxTutorials} onChange={(e) => setPlanForm({ ...planForm, maxTutorials: Number(e.target.value) })} className="w-full rounded-xl border border-[#CBD5E1] px-3 py-2 text-sm font-mono tabular-nums" />
+            </div>
           </div>
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">Features (comma-separated)</label>
@@ -1148,7 +1157,9 @@ export function AdminDashboardPage() {
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">Plan for Manual Activation</label>
             <select value={manualSubPlanId} onChange={(e) => setManualSubPlanId(e.target.value)} className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-sm">
               {plans.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} — {formatNaira(p.priceNgn)} ({p.durationDays} days)</option>
+                <option key={p.id} value={p.id}>
+                  {p.name} — {formatNaira(p.priceNgn)} ({p.durationDays} days · up to {p.maxTutorials || 5} tutorials){p.isActive ? '' : ' [Hidden]'}
+                </option>
               ))}
             </select>
           </div>

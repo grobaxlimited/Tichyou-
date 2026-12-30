@@ -1,0 +1,6 @@
+{
+  "name": "Grobaax",
+  "description": "Find Your Tutor. Learn Better. Achieve More. A simple Nigerian educational tutor-discovery and learning connection platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

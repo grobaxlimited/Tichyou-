@@ -1,0 +1,2877 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { createServer as createViteServer } from 'vite';
+import {
+  addAuditLog,
+  addNotification,
+  buildTutorialCardView,
+  enforceSingleAdminUid,
+  ensureEducationalTaxonomyAndLocations,
+  getActiveSubscription,
+  getDb,
+  getPublicVisibleTutorials,
+  hasAdminConfigured,
+  reactivateEligibleTutorTutorials,
+  runSubscriptionLifecycleSweep,
+  saveDb,
+  toPublicUser,
+  type UserEntity,
+} from './server/db';
+import {
+  ALLOWED_ADMIN_SUPABASE_UID,
+  getPublicSupabaseConfig,
+  getSupabaseEnvStatus,
+  isAllowedAdminUid,
+  testSupabaseConnection,
+  verifySupabaseAccessToken,
+} from './server/supabase';
+import {
+  UPLOADS_DIR,
+  ensureDirectories,
+  generateCertificateNumber,
+  generateId,
+  hashPassword,
+  isValidSafeImageUrl,
+  safeEmail,
+  safeStringList,
+  safeText,
+  sanitizePhoneDigits,
+  saveValidatedImageBase64,
+  signSessionToken,
+  timingSafeEqualStrings,
+  verifyPassword,
+  verifySessionToken,
+} from './server/security';
+import type {
+  AcademicTutorStatus,
+  BillingCycle,
+  Certificate,
+  EducationLevel,
+  Examination,
+  ExaminationQuestion,
+  LocationScope,
+  PaymentRecord,
+  TeachingMode,
+  TutorApplication,
+  TutorProfile,
+  Tutorial,
+} from './src/types';
+
+function isSafeHttpUrl(val: unknown): boolean {
+  if (typeof val !== 'string' || !val.trim()) return false;
+  try {
+    const parsed = new URL(val.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function formatPublicLocation(city?: string, lga?: string, state?: string, fallback?: string): string {
+  const parts = [city, lga, state].map((p) => (p || '').trim()).filter(Boolean);
+  if (parts.length > 0) return parts.join(', ');
+  return (fallback || '').trim();
+}
+
+interface AuthedRequest extends Request {
+  user?: UserEntity;
+}
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+app.set('trust proxy', 1);
+
+// Security headers suitable for AI Studio iframe preview
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Paystack webhook needs raw body for HMAC verification
+app.post('/api/webhooks/paystack', express.raw({ type: 'application/json' }), (req: Request, res: Response) => {
+  const secret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+  if (!secret) {
+    res.status(503).json({ error: 'Paystack secret key is not configured.' });
+    return;
+  }
+  const signature = String(req.headers['x-paystack-signature'] || '');
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
+  const computed = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
+
+  if (!signature || !timingSafeEqualStrings(signature, computed)) {
+    res.status(401).json({ error: 'Invalid webhook signature.' });
+    return;
+  }
+
+  try {
+    const event = JSON.parse(rawBody.toString('utf8'));
+    if (event?.event === 'charge.success' && event?.data?.reference) {
+      const ref = String(event.data.reference);
+      const amountKobo = Number(event.data.amount || 0);
+      activateVerifiedPayment(ref, amountKobo / 100, 'paystack');
+    }
+    res.status(200).json({ received: true });
+  } catch {
+    res.status(400).json({ error: 'Invalid webhook payload.' });
+  }
+});
+
+app.use(express.json({ limit: '4mb' }));
+
+// Attach user if Bearer token is valid
+function parseAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    const verified = verifySessionToken(token);
+    if (verified) {
+      const db = getDb();
+      const user = db.users.find((u) => u.id === verified.sub);
+      if (user && user.status === 'active') {
+        // Never allow any non-matching UID to carry an admin session
+        if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
+          next();
+          return;
+        }
+        req.user = user;
+      }
+    }
+  }
+  next();
+}
+
+app.use(parseAuth);
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Please sign in to continue.' });
+    return;
+  }
+  next();
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.user || req.user.role !== 'admin' || !isAllowedAdminUid(req.user.id)) {
+    res.status(403).json({ error: 'Administrator access is required.' });
+    return;
+  }
+  next();
+}
+
+function activateVerifiedPayment(
+  reference: string,
+  paidAmountNgn: number,
+  gateway: 'paystack' | 'sandbox'
+): { ok: true; subscriptionId: string; reactivatedCount: number } | { ok: false; error: string } {
+  const db = getDb();
+  const payment = db.payments.find((p) => p.reference === reference);
+  if (!payment) return { ok: false, error: 'Payment reference not found.' };
+  if (payment.status === 'verified') {
+    const existingSub = db.subscriptions.find((s) => s.lastPaymentRef === reference);
+    return { ok: true, subscriptionId: existingSub?.id || '', reactivatedCount: 0 };
+  }
+  if (paidAmountNgn < payment.amountNgn) {
+    payment.status = 'failed';
+    saveDb();
+    return { ok: false, error: 'Verified payment amount does not match plan price.' };
+  }
+
+  const plan = db.subscriptionPlans.find((pl) => pl.id === payment.planId);
+  const profile = db.tutorProfiles.find((pr) => pr.userId === payment.tutorUserId);
+  if (!plan || !profile) return { ok: false, error: 'Associated plan or tutor profile missing.' };
+
+  const nowIso = new Date().toISOString();
+  payment.status = 'verified';
+  payment.gateway = gateway;
+  payment.paidAt = nowIso;
+  payment.verifiedAt = nowIso;
+
+  // Extend from current active expiry if renewing early
+  const currentActive = getActiveSubscription(payment.tutorUserId);
+  const baseMs = currentActive ? new Date(currentActive.expiresAt).getTime() : Date.now();
+  const expiresAt = new Date(baseMs + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
+
+  if (currentActive) {
+    currentActive.status = 'cancelled';
+    currentActive.updatedAt = nowIso;
+  }
+
+  const subId = generateId('sub');
+  db.subscriptions.unshift({
+    id: subId,
+    tutorUserId: payment.tutorUserId,
+    tutorProfileId: profile.id,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: plan.billingCycle,
+    priceNgn: payment.amountNgn,
+    status: 'active',
+    startedAt: nowIso,
+    expiresAt,
+    lastPaymentRef: reference,
+    source: gateway,
+    remindersSent: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  const reactivatedCount = reactivateEligibleTutorTutorials(payment.tutorUserId);
+
+  addNotification(
+    payment.tutorUserId,
+    currentActive ? 'subscription_renewed' : 'subscription_activated',
+    currentActive ? 'Subscription renewed' : 'Subscription activated',
+    `Your ${plan.name} plan (₦${payment.amountNgn.toLocaleString()}) is active until ${new Date(expiresAt).toLocaleDateString()}.${reactivatedCount > 0 ? ` ${reactivatedCount} tutorial${reactivatedCount === 1 ? '' : 's'} reactivated automatically.` : ''}`,
+    '/tutor/tutorials'
+  );
+
+  saveDb();
+  return { ok: true, subscriptionId: subId, reactivatedCount };
+}
+
+// ---------- FILE UPLOADS ----------
+app.post('/api/uploads/image', requireAuth, (req: AuthedRequest, res: Response) => {
+  const { dataUrl } = req.body || {};
+  const result = saveValidatedImageBase64(dataUrl);
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json(result);
+});
+
+app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+  const filename = String(req.params.filename || '');
+  if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+    res.status(400).json({ error: 'Invalid filename.' });
+    return;
+  }
+  const resolved = path.resolve(UPLOADS_DIR, filename);
+  if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'File not found.' });
+    return;
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(resolved);
+});
+
+// ---------- SUPABASE CONFIG & CONNECTIVITY ROUTES ----------
+app.get('/api/supabase/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getPublicSupabaseConfig());
+});
+
+app.get('/api/supabase/health', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const result = await testSupabaseConnection();
+    res.status(result.connected ? 200 : result.configured ? 503 : 200).json(result);
+  } catch (err) {
+    res.status(500).json({
+      configured: false,
+      connected: false,
+      authReachable: false,
+      restReachable: false,
+      authStatusCode: null,
+      restStatusCode: null,
+      missingVars: [],
+      checkedAt: new Date().toISOString(),
+      error: err instanceof Error ? err.message : 'Unexpected error testing Supabase connection.',
+    });
+  }
+});
+
+// ---------- PUBLIC DISCOVERY ROUTES ----------
+app.get('/api/meta', (_req, res) => {
+  const db = getDb();
+  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+  res.json({
+    settings: {
+      ...db.settings,
+      paystackConfigured,
+    },
+    demoModeEnabled: false,
+    demoAdminEnabled: false,
+    categories: db.categories,
+    plans: db.subscriptionPlans.filter((p) => p.isActive),
+  });
+});
+
+app.get('/api/categories', (_req, res) => {
+  const db = getDb();
+  const visible = getPublicVisibleTutorials();
+  const enriched = db.categories.map((cat) => ({
+    ...cat,
+    tutorialCount: visible.filter(
+      (t) => t.category.toLowerCase() === cat.name.toLowerCase()
+    ).length,
+  }));
+  res.json({ categories: enriched });
+});
+
+app.get('/api/taxonomies', (_req, res) => {
+  const db = getDb();
+  const visible = getPublicVisibleTutorials();
+  const categories = db.categories.map((cat) => ({
+    ...cat,
+    tutorialCount: visible.filter(
+      (t) => t.category.toLowerCase() === cat.name.toLowerCase()
+    ).length,
+  }));
+  res.json({
+    categories,
+    subjects: db.subjects || [],
+    examTypes: db.examTypes || [],
+  });
+});
+
+app.get('/api/tutorials', (req: AuthedRequest, res: Response) => {
+  const q = safeText(req.query.q, 120).toLowerCase();
+  const category = safeText(req.query.category, 80).toLowerCase();
+  const level = safeText(req.query.level, 40).toLowerCase();
+  const exam = safeText(req.query.exam, 60).toLowerCase();
+  const subject = safeText(req.query.subject, 80).toLowerCase();
+  const mode = safeText(req.query.mode, 20).toLowerCase();
+
+  const rawState = safeText(req.query.state, 60);
+  const rawLga = safeText(req.query.lga, 80);
+  const rawCity = safeText(req.query.city, 80);
+  const rawScope = safeText(req.query.scope, 20).toLowerCase() as LocationScope | '';
+
+  const hasExplicitLoc = Boolean(rawState || rawLga || rawCity || rawScope === 'anywhere');
+  const effectiveState = (rawState || (!hasExplicitLoc ? req.user?.state || '' : '')).trim();
+  const effectiveLga = (rawLga || (!hasExplicitLoc ? req.user?.lga || '' : '')).trim();
+  const effectiveCity = (rawCity || (!hasExplicitLoc ? req.user?.city || '' : '')).trim();
+  const effectiveScope: LocationScope =
+    rawScope === 'city' || rawScope === 'lga' || rawScope === 'state' || rawScope === 'anywhere'
+      ? rawScope
+      : 'anywhere';
+
+  const visible = getPublicVisibleTutorials();
+
+  let filtered = visible;
+  if (category && category !== 'all') {
+    filtered = filtered.filter((t) => t.category.toLowerCase() === category);
+  }
+  if (level && level !== 'all') {
+    filtered = filtered.filter((t) => (t.educationLevel || '').toLowerCase() === level);
+  }
+  if (exam && exam !== 'all') {
+    filtered = filtered.filter((t) => {
+      const list = (t.examTypes || []).map((e) => e.toLowerCase());
+      if (list.some((e) => e.includes(exam) || exam.includes(e))) return true;
+      const text = `${t.title} ${t.shortDescription} ${t.keywords.join(' ')}`.toLowerCase();
+      return text.includes(exam.split('/')[0].trim());
+    });
+  }
+  if (subject && subject !== 'all') {
+    filtered = filtered.filter((t) => {
+      const matchSub = (t.subject || '').toLowerCase() === subject || (t.subject || '').toLowerCase().includes(subject);
+      const matchCat = t.category.toLowerCase().includes(subject);
+      const matchTitle = t.title.toLowerCase().includes(subject);
+      const matchSkills = t.skillsCovered.some((s) => s.toLowerCase().includes(subject));
+      const matchKeywords = t.keywords.some((k) => k.toLowerCase().includes(subject));
+      return matchSub || matchCat || matchTitle || matchSkills || matchKeywords;
+    });
+  }
+  if (mode === 'online' || mode === 'physical') {
+    filtered = filtered.filter((t) => t.teachingMode === mode || t.teachingMode === 'both');
+  }
+
+  // Keyword relevance score
+  const scoreMap = new Map<string, number>();
+  if (q) {
+    const terms = q.split(/\s+/).filter(Boolean);
+    filtered = filtered
+      .map((t) => {
+        const haystack = [
+          t.title,
+          t.category,
+          t.subject || '',
+          t.educationLevel || '',
+          (t.examTypes || []).join(' '),
+          t.shortDescription,
+          t.detailedDescription,
+          t.tutorName,
+          t.location,
+          t.tutorCity || '',
+          t.tutorLga || '',
+          t.tutorState || '',
+          ...t.skillsCovered,
+          ...t.keywords,
+          ...t.tutorExpertise,
+        ]
+          .join(' ')
+          .toLowerCase();
+        let score = 0;
+        for (const term of terms) {
+          if (t.title.toLowerCase().includes(term)) score += 6;
+          if ((t.subject || '').toLowerCase().includes(term)) score += 5;
+          if (t.category.toLowerCase().includes(term)) score += 5;
+          if ((t.examTypes || []).some((e) => e.toLowerCase().includes(term))) score += 5;
+          if (t.keywords.some((k) => k.toLowerCase().includes(term))) score += 4;
+          if (t.skillsCovered.some((s) => s.toLowerCase().includes(term))) score += 3;
+          if (haystack.includes(term)) score += 1;
+        }
+        return { tutorial: t, score };
+      })
+      .filter((entry) => entry.score > 0)
+      .map((entry) => {
+        scoreMap.set(entry.tutorial.id, entry.score);
+        return entry.tutorial;
+      });
+  }
+
+  // Compute location priority matchTier (City -> LGA -> State -> Other)
+  const stL = effectiveState.toLowerCase();
+  const lgL = effectiveLga.toLowerCase();
+  const ctL = effectiveCity.toLowerCase();
+
+  const withTier = filtered.map((t) => {
+    const tState = (t.state || t.tutorState || '').toLowerCase();
+    const tLga = (t.lga || t.tutorLga || '').toLowerCase();
+    const tCity = (t.city || t.tutorCity || '').toLowerCase();
+
+    let matchTier: 'city' | 'lga' | 'state' | 'other' = 'other';
+    if (stL && tState === stL) {
+      matchTier = 'state';
+      if (lgL && tLga === lgL) {
+        matchTier = 'lga';
+        if (ctL && tCity === ctL) {
+          matchTier = 'city';
+        }
+      }
+    }
+    return { ...t, matchTier };
+  });
+
+  // Apply explicit location scope filter if requested (never trapping user — frontend shows "Search outside my location")
+  const totalBeforeScope = withTier.length;
+  let scoped = withTier;
+  if (effectiveScope === 'city' && ctL) {
+    scoped = withTier.filter((t) => t.matchTier === 'city');
+  } else if (effectiveScope === 'lga' && lgL) {
+    scoped = withTier.filter((t) => t.matchTier === 'city' || t.matchTier === 'lga');
+  } else if (effectiveScope === 'state' && stL) {
+    scoped = withTier.filter((t) => t.matchTier !== 'other');
+  }
+
+  const tierRank = { city: 0, lga: 1, state: 2, other: 3 };
+  scoped.sort((a, b) => {
+    if (stL) {
+      const rankDiff = tierRank[a.matchTier || 'other'] - tierRank[b.matchTier || 'other'];
+      if (rankDiff !== 0) return rankDiff;
+    }
+    if (q) {
+      const sDiff = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
+      if (sDiff !== 0) return sDiff;
+    }
+    // Academic tutors prioritized gently over skills when browsing generally
+    const aAcademic = a.educationLevel && a.educationLevel !== 'skills_vocational' ? 0 : 1;
+    const bAcademic = b.educationLevel && b.educationLevel !== 'skills_vocational' ? 0 : 1;
+    if (!q && !level && !category && aAcademic !== bAcademic) return aAcademic - bAcademic;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  const nearbyCount = withTier.filter((t) => t.matchTier !== 'other').length;
+  res.json({
+    tutorials: scoped,
+    total: scoped.length,
+    totalAllLocations: totalBeforeScope,
+    nearbyCount,
+    effectiveLocation: { state: effectiveState, lga: effectiveLga, city: effectiveCity, scope: effectiveScope },
+  });
+});
+
+app.get('/api/tutorials/:id', (req, res) => {
+  const db = getDb();
+  const tutorial = db.tutorials.find((t) => t.id === req.params.id);
+  if (!tutorial) {
+    res.status(404).json({ error: 'Tutorial not found.' });
+    return;
+  }
+  const profile = db.tutorProfiles.find((p) => p.id === tutorial.tutorProfileId);
+  const activeSub = getActiveSubscription(tutorial.tutorUserId);
+  const isPublic = tutorial.status === 'published' && profile?.status === 'approved' && Boolean(activeSub);
+  if (!isPublic) {
+    res.status(404).json({ error: 'This tutorial is currently unavailable.' });
+    return;
+  }
+  const view = buildTutorialCardView(tutorial);
+  const moreFromTutor = getPublicVisibleTutorials().filter(
+    (t) => t.tutorProfileId === tutorial.tutorProfileId && t.id !== tutorial.id
+  );
+  res.json({ tutorial: view, moreFromTutor });
+});
+
+app.get('/api/tutors/:profileId', (req, res) => {
+  const db = getDb();
+  const profile = db.tutorProfiles.find((p) => p.id === req.params.profileId);
+  if (!profile || profile.status === 'suspended' || profile.status === 'rejected') {
+    res.status(404).json({ error: 'Tutor profile not found.' });
+    return;
+  }
+  const user = db.users.find((u) => u.id === profile.userId);
+  if (user && user.status === 'suspended') {
+    res.status(404).json({ error: 'Tutor profile is unavailable.' });
+    return;
+  }
+  runSubscriptionLifecycleSweep();
+  const activeSub = getActiveSubscription(profile.userId);
+  const tutorials = activeSub
+    ? getPublicVisibleTutorials().filter((t) => t.tutorProfileId === profile.id)
+    : [];
+  const learnerCount = db.tutorLearnerConnections.filter(
+    (c) => c.tutorProfileId === profile.id && c.status === 'accepted'
+  ).length;
+  const certificateCount = db.certificates.filter(
+    (c) => c.tutorProfileId === profile.id && c.status === 'valid'
+  ).length;
+
+  res.json({
+    profile: {
+      ...profile,
+      avatarUrl: profile.avatarUrl || user?.avatarUrl,
+    },
+    tutorials,
+    learnerCount,
+    certificateCount,
+    available: profile.status === 'approved' && Boolean(activeSub),
+  });
+});
+
+app.get('/api/certificates/verify/:code', (req, res) => {
+  const db = getDb();
+  const code = safeText(req.params.code, 64).toUpperCase();
+  const cert = db.certificates.find(
+    (c) => c.certificateNumber.toUpperCase() === code || c.id === req.params.code
+  );
+  if (!cert) {
+    res.status(404).json({ found: false, error: 'No certificate found with that ID.' });
+    return;
+  }
+  // Publicly safe fields only — no email, phone, or private account IDs
+  res.json({
+    found: true,
+    certificate: {
+      id: cert.id,
+      certificateNumber: cert.certificateNumber,
+      type: cert.type,
+      status: cert.status,
+      learnerName: cert.learnerName,
+      tutorName: cert.tutorName,
+      organizationName: cert.organizationName,
+      tutorLogoUrl: cert.tutorLogoUrl,
+      tutorSignatureUrl: cert.tutorSignatureUrl,
+      tutorialTitle: cert.tutorialTitle,
+      certificateTitle: cert.certificateTitle,
+      description: cert.description,
+      template: cert.template,
+      issuedAt: cert.issuedAt,
+      revokedAt: cert.revokedAt,
+      revokeReason: cert.revokeReason,
+    },
+  });
+});
+
+app.post('/api/reports', (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const targetType = safeText(req.body?.targetType, 20) as 'tutorial' | 'tutor' | 'certificate' | 'user';
+  const targetId = safeText(req.body?.targetId, 80);
+  const targetLabel = safeText(req.body?.targetLabel, 140);
+  const reason = safeText(req.body?.reason, 500);
+  if (!['tutorial', 'tutor', 'certificate', 'user'].includes(targetType) || !targetId || !reason) {
+    res.status(400).json({ error: 'Please provide a valid report reason.' });
+    return;
+  }
+  const report = {
+    id: generateId('rpt'),
+    reporterUserId: req.user?.id,
+    reporterName: req.user?.fullName || 'Visitor',
+    targetType,
+    targetId,
+    targetLabel: targetLabel || targetId,
+    reason,
+    status: 'open' as const,
+    createdAt: new Date().toISOString(),
+  };
+  db.reports.unshift(report);
+  saveDb();
+  res.status(201).json({ report });
+});
+
+// ---------- AUTH ROUTES ----------
+app.post('/api/auth/register', (req, res) => {
+  const db = getDb();
+  const fullName = safeText(req.body?.fullName, 120);
+  const email = safeEmail(req.body?.email);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const phone = safeText(req.body?.phone, 30);
+  const state = safeText(req.body?.state, 60);
+  const lga = safeText(req.body?.lga, 80);
+  const city = safeText(req.body?.city, 80);
+  const location = formatPublicLocation(city, lga, state, safeText(req.body?.location, 100));
+
+  if (!fullName || !email || password.length < 6) {
+    res.status(400).json({ error: 'Full name, valid email, and password (min 6 characters) are required.' });
+    return;
+  }
+  if (db.users.some((u) => u.email === email)) {
+    res.status(409).json({ error: 'An account with this email already exists.' });
+    return;
+  }
+
+  const user: UserEntity = {
+    id: generateId('usr'),
+    fullName,
+    email,
+    passwordHash: hashPassword(password),
+    role: 'learner',
+    status: 'active',
+    phone,
+    state: state || undefined,
+    lga: lga || undefined,
+    city: city || undefined,
+    location,
+    createdAt: new Date().toISOString(),
+  };
+  db.users.push(user);
+  addNotification(
+    user.id,
+    'welcome',
+    'Welcome to Grobaax',
+    'Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.',
+    '/search'
+  );
+  saveDb();
+
+  const token = signSessionToken(user.id, user.role);
+  res.status(201).json({ token, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const db = getDb();
+  const email = safeEmail(req.body?.email);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) {
+    res.status(400).json({ error: 'Please enter your email and password.' });
+    return;
+  }
+  const user = db.users.find((u) => u.email === email);
+  if (
+    !user ||
+    user.role === 'admin' ||
+    isAllowedAdminUid(user.id) ||
+    user.passwordHash === 'seed-non-login' ||
+    !verifyPassword(password, user.passwordHash)
+  ) {
+    res.status(401).json({ error: 'Invalid email or password.' });
+    return;
+  }
+  if (user.status === 'suspended') {
+    res.status(403).json({ error: 'Your account has been suspended. Please contact support.' });
+    return;
+  }
+  const token = signSessionToken(user.id, user.role);
+  res.json({ token, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const unreadNotifications = db.notifications.filter((n) => n.userId === req.user!.id && !n.isRead).length;
+  res.json({ user: toPublicUser(req.user!), unreadNotifications });
+});
+
+app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const fullName = safeText(req.body?.fullName, 120);
+  const phone = safeText(req.body?.phone, 30);
+  const avatarUrl = req.body?.avatarUrl;
+
+  if (fullName) user.fullName = fullName;
+  if (req.body?.phone !== undefined) user.phone = phone;
+  if (req.body?.state !== undefined) user.state = safeText(req.body.state, 60) || undefined;
+  if (req.body?.lga !== undefined) user.lga = safeText(req.body.lga, 80) || undefined;
+  if (req.body?.city !== undefined) user.city = safeText(req.body.city, 80) || undefined;
+  if (req.body?.state !== undefined || req.body?.lga !== undefined || req.body?.city !== undefined) {
+    user.location = formatPublicLocation(user.city, user.lga, user.state, safeText(req.body?.location, 100));
+  } else if (req.body?.location !== undefined) {
+    user.location = safeText(req.body?.location, 100);
+  }
+  if (avatarUrl !== undefined) {
+    if (avatarUrl === '' || isValidSafeImageUrl(avatarUrl)) {
+      user.avatarUrl = avatarUrl || undefined;
+    } else {
+      res.status(400).json({ error: 'Invalid avatar image URL.' });
+      return;
+    }
+  }
+  saveDb();
+  res.json({ user: toPublicUser(user) });
+});
+
+// ---------- ADMIN AUTH (LOCKED STRICTLY TO AUTHORIZED SUPABASE UID) ----------
+app.get('/api/admin/status', (_req, res) => {
+  const status = getSupabaseEnvStatus();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    authMethod: 'supabase',
+    configured: status.configured,
+  });
+});
+
+app.post('/api/auth/admin/verify-session', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication token is required.' });
+    return;
+  }
+
+  const supabaseToken = authHeader.slice(7).trim();
+  if (!supabaseToken) {
+    res.status(401).json({ error: 'Authentication token is required.' });
+    return;
+  }
+
+  let supabaseUser;
+  try {
+    supabaseUser = await verifySupabaseAccessToken(supabaseToken);
+  } catch {
+    res.status(503).json({ error: 'Unable to verify authentication session right now.' });
+    return;
+  }
+
+  if (!supabaseUser) {
+    res.status(401).json({ error: 'Invalid or expired authentication session.' });
+    return;
+  }
+
+  // Strictly block every user except the single authorized admin UID
+  if (!isAllowedAdminUid(supabaseUser.id)) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+
+  const db = getDb();
+  const adminEmail = safeEmail(supabaseUser.email || '') || 'admin@grobaax.com';
+  const adminName =
+    safeText((supabaseUser.user_metadata as { full_name?: string } | undefined)?.full_name, 120) ||
+    'Grobaax Administrator';
+
+  enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+
+  let adminUser = db.users.find((u) => isAllowedAdminUid(u.id));
+  if (!adminUser) {
+    adminUser = {
+      id: ALLOWED_ADMIN_SUPABASE_UID,
+      fullName: adminName,
+      email: adminEmail,
+      passwordHash: 'supabase-auth',
+      role: 'admin',
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+    db.users.push(adminUser);
+  } else {
+    adminUser.role = 'admin';
+    adminUser.status = 'active';
+    adminUser.email = adminEmail;
+    adminUser.passwordHash = 'supabase-auth';
+    if (adminName) adminUser.fullName = adminName;
+  }
+
+  if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
+    db.adminUsers.push({
+      id: 'admr_supabase_primary',
+      userId: ALLOWED_ADMIN_SUPABASE_UID,
+      email: adminEmail,
+      fullName: adminUser.fullName,
+      createdAt: new Date().toISOString(),
+      source: 'supabase_uid',
+    });
+  }
+
+  addAuditLog(adminUser, 'ADMIN_SUPABASE_LOGIN', 'admin', adminUser.id, 'Authorized administrator signed in via Supabase Auth.');
+  saveDb();
+
+  const token = signSessionToken(adminUser.id, 'admin');
+  res.json({ token, user: toPublicUser(adminUser) });
+});
+
+// ---------- NOTIFICATIONS ----------
+app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const list = db.notifications
+    .filter((n) => n.userId === req.user!.id)
+    .slice(0, 60);
+  res.json({ notifications: list });
+});
+
+app.post('/api/notifications/:id/read', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const item = db.notifications.find((n) => n.id === req.params.id && n.userId === req.user!.id);
+  if (item) {
+    item.isRead = true;
+    saveDb();
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/notifications/read-all', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  for (const n of db.notifications) {
+    if (n.userId === req.user!.id) n.isRead = true;
+  }
+  saveDb();
+  res.json({ ok: true });
+});
+
+// ---------- TUTOR APPLICATIONS (FREE) ----------
+app.get('/api/tutor-applications/mine', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const applications = db.tutorApplications
+    .filter((a) => a.userId === req.user!.id)
+    .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+  const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id) || null;
+  res.json({
+    applications,
+    latestApplication: applications[0] || null,
+    tutorProfile: profile,
+    allowReapplyAfterRejection: db.settings.allowReapplyAfterRejection,
+  });
+});
+
+app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const existingProfile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (existingProfile && existingProfile.status === 'approved') {
+    res.status(400).json({ error: 'You are already an approved tutor.' });
+    return;
+  }
+  if (existingProfile && existingProfile.status === 'suspended') {
+    res.status(403).json({ error: 'Your tutor profile is currently suspended.' });
+    return;
+  }
+  const latest = db.tutorApplications
+    .filter((a) => a.userId === user.id)
+    .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())[0];
+  if (latest && latest.status === 'pending') {
+    res.status(400).json({ error: 'You already have a pending tutor application under review.' });
+    return;
+  }
+  if (latest && latest.status === 'rejected' && !db.settings.allowReapplyAfterRejection) {
+    res.status(403).json({ error: 'Reapplying after rejection is currently disabled.' });
+    return;
+  }
+
+  const fullName = safeText(req.body?.fullName, 120);
+  const phone = safeText(req.body?.phone, 30);
+  const whatsappNumber = safeText(req.body?.whatsappNumber || phone, 30);
+  const state = safeText(req.body?.state, 60);
+  const lga = safeText(req.body?.lga, 80);
+  const city = safeText(req.body?.city, 80);
+  const location = formatPublicLocation(city, lga, state, safeText(req.body?.location, 120));
+  const bio = safeText(req.body?.bio, 1200);
+  const experience = safeText(req.body?.experience, 300);
+  const expertise = safeStringList(req.body?.expertise, 15, 60);
+  const teachingMode = safeText(req.body?.teachingMode, 20) as TeachingMode;
+  const avatarUrl = req.body?.avatarUrl;
+
+  const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
+  const rawLevel = safeText(req.body?.educationLevel, 40) as EducationLevel;
+  const educationLevel = validLevels.includes(rawLevel) ? rawLevel : 'secondary_school';
+  const examTypes = safeStringList(req.body?.examTypes, 10, 40);
+  const rawAcademicStatus = safeText(req.body?.academicStatus, 40) as AcademicTutorStatus;
+  const academicStatus: AcademicTutorStatus | undefined =
+    rawAcademicStatus === 'current_student' || rawAcademicStatus === 'graduate' || rawAcademicStatus === 'professional_tutor'
+      ? rawAcademicStatus
+      : undefined;
+  const portfolioUrlRaw = safeText(req.body?.portfolioUrl, 300);
+  if (portfolioUrlRaw && !isSafeHttpUrl(portfolioUrlRaw)) {
+    res.status(400).json({ error: 'Portfolio link must start with https:// or http://.' });
+    return;
+  }
+
+  if (!fullName || !phone || !whatsappNumber || !location || !bio || expertise.length === 0) {
+    res.status(400).json({ error: 'Please complete all required fields including location and at least one subject or skill.' });
+    return;
+  }
+  if (!['online', 'physical', 'both'].includes(teachingMode)) {
+    res.status(400).json({ error: 'Please choose online, physical, or both lesson types.' });
+    return;
+  }
+  if (avatarUrl && !isValidSafeImageUrl(avatarUrl)) {
+    res.status(400).json({ error: 'Invalid profile picture URL.' });
+    return;
+  }
+
+  const application: TutorApplication = {
+    id: generateId('tapp'),
+    userId: user.id,
+    fullName,
+    avatarUrl: avatarUrl || user.avatarUrl,
+    phone,
+    whatsappNumber: `+${sanitizePhoneDigits(whatsappNumber)}`,
+    state: state || undefined,
+    lga: lga || undefined,
+    city: city || undefined,
+    location,
+    educationLevel,
+    examTypes: examTypes.length > 0 ? examTypes : undefined,
+    academicStatus,
+    portfolioUrl: portfolioUrlRaw || undefined,
+    bio,
+    experience: experience || 'Teaching experience provided upon request',
+    expertise,
+    teachingMode,
+    status: 'pending',
+    submittedAt: new Date().toISOString(),
+  };
+
+  db.tutorApplications.unshift(application);
+  addNotification(
+    user.id,
+    'application_submitted',
+    'Tutor application submitted',
+    'Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.',
+    '/profile'
+  );
+  saveDb();
+
+  res.status(201).json({ application, user: toPublicUser(user) });
+});
+
+// ---------- SUBSCRIPTIONS & PAYSTACK ----------
+app.get('/api/subscription-plans', (_req, res) => {
+  const db = getDb();
+  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+  res.json({
+    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    paystackConfigured,
+  });
+});
+
+app.get('/api/tutor/subscription', requireAuth, (req: AuthedRequest, res: Response) => {
+  runSubscriptionLifecycleSweep();
+  const db = getDb();
+  const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
+  const activeSub = getActiveSubscription(req.user!.id);
+  const history = db.subscriptions.filter((s) => s.tutorUserId === req.user!.id);
+  const payments = db.payments
+    .filter((p) => p.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+
+  res.json({
+    tutorProfile: profile || null,
+    activeSubscription: activeSub,
+    subscriptionHistory: history,
+    payments,
+    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    paystackConfigured,
+  });
+});
+
+app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({
+      error: 'Your tutor application must be approved by an administrator before subscribing.',
+    });
+    return;
+  }
+
+  const planId = safeText(req.body?.planId, 80);
+  const plan = db.subscriptionPlans.find((p) => p.id === planId && p.isActive);
+  if (!plan) {
+    res.status(404).json({ error: 'Selected subscription plan not found.' });
+    return;
+  }
+
+  const reference = `TCH-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const paystackSecret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+
+  if (paystackSecret) {
+    try {
+      const origin = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+      const response = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paystackSecret}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: user.email,
+          amount: Math.round(plan.priceNgn * 100),
+          currency: 'NGN',
+          reference,
+          callback_url: `${origin}/?route=/tutor/subscription&reference=${encodeURIComponent(reference)}`,
+          metadata: {
+            tutorUserId: user.id,
+            planId: plan.id,
+            planName: plan.name,
+          },
+        }),
+      });
+      const data = (await response.json()) as {
+        status?: boolean;
+        message?: string;
+        data?: { authorization_url?: string; access_code?: string; reference?: string };
+      };
+      if (!response.ok || !data?.status || !data.data?.authorization_url) {
+        res.status(502).json({ error: data?.message || 'Unable to initialize Paystack checkout.' });
+        return;
+      }
+
+      const payment: PaymentRecord = {
+        id: generateId('pay'),
+        reference,
+        tutorUserId: user.id,
+        planId: plan.id,
+        planName: plan.name,
+        amountNgn: plan.priceNgn,
+        currency: 'NGN',
+        gateway: 'paystack',
+        status: 'pending',
+        authorizationUrl: data.data.authorization_url,
+        createdAt: new Date().toISOString(),
+      };
+      db.payments.unshift(payment);
+      saveDb();
+
+      res.json({
+        mode: 'paystack',
+        reference,
+        authorizationUrl: data.data.authorization_url,
+        amountNgn: plan.priceNgn,
+        planName: plan.name,
+      });
+      return;
+    } catch {
+      res.status(502).json({ error: 'Failed to reach Paystack payment server.' });
+      return;
+    }
+  }
+
+  // Clearly labeled sandbox mode when PAYSTACK_SECRET_KEY is not configured in Secrets
+  const payment: PaymentRecord = {
+    id: generateId('pay'),
+    reference,
+    tutorUserId: user.id,
+    planId: plan.id,
+    planName: plan.name,
+    amountNgn: plan.priceNgn,
+    currency: 'NGN',
+    gateway: 'sandbox',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  db.payments.unshift(payment);
+  saveDb();
+
+  res.json({
+    mode: 'sandbox',
+    reference,
+    amountNgn: plan.priceNgn,
+    planName: plan.name,
+    durationDays: plan.durationDays,
+    message: 'Paystack live secret key is not set yet. Complete verification below in clearly labeled Sandbox Mode.',
+  });
+});
+
+app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const reference = safeText(req.body?.reference, 120);
+  if (!reference) {
+    res.status(400).json({ error: 'Payment reference is required.' });
+    return;
+  }
+  const payment = db.payments.find((p) => p.reference === reference && p.tutorUserId === user.id);
+  if (!payment) {
+    res.status(404).json({ error: 'Payment reference not found for your account.' });
+    return;
+  }
+
+  const paystackSecret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+  if (payment.gateway === 'paystack' && paystackSecret) {
+    try {
+      const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+        headers: { Authorization: `Bearer ${paystackSecret}` },
+      });
+      const data = (await response.json()) as {
+        status?: boolean;
+        data?: { status?: string; amount?: number; currency?: string };
+      };
+      if (!response.ok || !data?.status || data.data?.status !== 'success') {
+        res.status(402).json({ error: 'Payment could not be verified as successful with Paystack.' });
+        return;
+      }
+      const paidAmountNgn = Number(data.data.amount || 0) / 100;
+      const result = activateVerifiedPayment(reference, paidAmountNgn, 'paystack');
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({
+        ok: true,
+        user: toPublicUser(user),
+        activeSubscription: getActiveSubscription(user.id),
+        reactivatedCount: result.reactivatedCount,
+      });
+      return;
+    } catch {
+      res.status(502).json({ error: 'Unable to verify payment with Paystack.' });
+      return;
+    }
+  }
+
+  // Sandbox verification strictly against server-created pending payment record
+  if (payment.gateway === 'sandbox' && !paystackSecret) {
+    const result = activateVerifiedPayment(reference, payment.amountNgn, 'sandbox');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      mode: 'sandbox',
+      user: toPublicUser(user),
+      activeSubscription: getActiveSubscription(user.id),
+      reactivatedCount: result.reactivatedCount,
+    });
+    return;
+  }
+
+  res.status(400).json({ error: 'Payment gateway verification mismatch.' });
+});
+
+// ---------- TUTOR DASHBOARD & MANAGEMENT ----------
+app.get('/api/tutor/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
+  runSubscriptionLifecycleSweep();
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id) || null;
+  const activeSub = getActiveSubscription(user.id);
+  const myTutorials = db.tutorials.filter((t) => t.tutorUserId === user.id);
+  const myConnections = db.tutorLearnerConnections.filter((c) => c.tutorUserId === user.id && c.status === 'accepted');
+  const myRecords = db.learningRecords.filter((r) => r.tutorUserId === user.id);
+  const myExams = db.examinations.filter((e) => e.tutorUserId === user.id);
+  const myCertificates = db.certificates.filter((c) => c.tutorUserId === user.id);
+
+  res.json({
+    profile,
+    activeSubscription: activeSub,
+    stats: {
+      publishedTutorials: myTutorials.filter((t) => t.status === 'published').length,
+      totalTutorials: myTutorials.length,
+      hiddenExpiredTutorials: myTutorials.filter((t) => t.status === 'inactive_expired').length,
+      learners: myConnections.length,
+      completedTutorials: myRecords.filter((r) => r.status === 'completed').length,
+      examinations: myExams.length,
+      certificatesIssued: myCertificates.length,
+    },
+    recentTutorials: myTutorials
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 5),
+  });
+});
+
+app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
+  if (!profile) {
+    res.status(404).json({ error: 'Tutor profile not found.' });
+    return;
+  }
+  const fields: Array<keyof TutorProfile> = [
+    'fullName',
+    'phone',
+    'whatsappNumber',
+    'location',
+    'bio',
+    'experience',
+    'organizationName',
+    'state',
+    'lga',
+    'city',
+  ];
+  for (const field of fields) {
+    if (typeof req.body?.[field] === 'string') {
+      const val = safeText(req.body[field], field === 'bio' ? 1200 : 200);
+      if (field === 'whatsappNumber') {
+        profile.whatsappNumber = `+${sanitizePhoneDigits(val)}`;
+      } else {
+        (profile as unknown as Record<string, string>)[field] = val;
+      }
+    }
+  }
+  if (req.body?.state !== undefined || req.body?.lga !== undefined || req.body?.city !== undefined) {
+    profile.location = formatPublicLocation(profile.city, profile.lga, profile.state, profile.location);
+  }
+  if (req.body?.expertise !== undefined) {
+    profile.expertise = safeStringList(req.body.expertise, 15, 60);
+  }
+  if (req.body?.examTypes !== undefined) {
+    profile.examTypes = safeStringList(req.body.examTypes, 10, 40);
+  }
+  if (req.body?.educationLevels !== undefined) {
+    const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
+    profile.educationLevels = safeStringList(req.body.educationLevels, 5, 40).filter((l): l is EducationLevel => validLevels.includes(l as EducationLevel));
+  }
+  if (req.body?.academicStatus && ['current_student', 'graduate', 'professional_tutor'].includes(req.body.academicStatus)) {
+    profile.academicStatus = req.body.academicStatus;
+  }
+  if (['online', 'physical', 'both'].includes(req.body?.teachingMode)) {
+    profile.teachingMode = req.body.teachingMode;
+  }
+  if (req.body?.portfolioUrl !== undefined) {
+    const pv = safeText(req.body.portfolioUrl, 300);
+    if (pv && !isSafeHttpUrl(pv)) {
+      res.status(400).json({ error: 'Portfolio link must start with https:// or http://.' });
+      return;
+    }
+    profile.portfolioUrl = pv || undefined;
+  }
+  for (const urlField of ['avatarUrl', 'logoUrl', 'signatureUrl'] as const) {
+    if (req.body?.[urlField] !== undefined) {
+      const v = req.body[urlField];
+      if (v === '' || isValidSafeImageUrl(v)) {
+        profile[urlField] = v || undefined;
+      } else {
+        res.status(400).json({ error: `Invalid ${urlField}.` });
+        return;
+      }
+    }
+  }
+  profile.updatedAt = new Date().toISOString();
+  saveDb();
+  res.json({ profile });
+});
+
+app.get('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response) => {
+  runSubscriptionLifecycleSweep();
+  const db = getDb();
+  const list = db.tutorials
+    .filter((t) => t.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  res.json({
+    tutorials: list,
+    hasActiveSubscription: Boolean(getActiveSubscription(req.user!.id)),
+  });
+});
+
+app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({
+      code: 'TUTOR_NOT_APPROVED',
+      error: 'Only admin-approved tutors can create and publish tutorials.',
+    });
+    return;
+  }
+
+  const desiredStatus = req.body?.status === 'draft' ? 'draft' : 'published';
+  const activeSub = getActiveSubscription(user.id);
+  if (desiredStatus === 'published' && !activeSub) {
+    res.status(402).json({
+      code: 'SUBSCRIPTION_REQUIRED',
+      error: 'Please activate a tutor subscription to publish your tutorial.',
+    });
+    return;
+  }
+
+  const title = safeText(req.body?.title, 140);
+  const category = safeText(req.body?.category, 80);
+  const shortDescription = safeText(req.body?.shortDescription, 280);
+  const detailedDescription = safeText(req.body?.detailedDescription, 3000);
+  const skillsCovered = safeStringList(req.body?.skillsCovered, 20, 80);
+  const keywords = safeStringList(req.body?.keywords, 20, 50);
+  const teachingMode = safeText(req.body?.teachingMode, 20) as TeachingMode;
+  const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
+  const rawLevel = safeText(req.body?.educationLevel, 40) as EducationLevel;
+  const educationLevel: EducationLevel = validLevels.includes(rawLevel) ? rawLevel : (profile.educationLevels?.[0] || 'secondary_school');
+  const examTypes = safeStringList(req.body?.examTypes, 10, 40);
+  const subject = safeText(req.body?.subject, 80) || category;
+  const state = safeText(req.body?.state, 60) || profile.state;
+  const lga = safeText(req.body?.lga, 80) || profile.lga;
+  const city = safeText(req.body?.city, 80) || profile.city;
+  const location = formatPublicLocation(city, lga, state, safeText(req.body?.location, 120) || (teachingMode === 'online' ? 'Online' : profile.location));
+
+  if (!title || !category || !shortDescription) {
+    res.status(400).json({ error: 'Title, subject/category, and short description are required.' });
+    return;
+  }
+  if (!['online', 'physical', 'both'].includes(teachingMode)) {
+    res.status(400).json({ error: 'Please select online, physical, or both.' });
+    return;
+  }
+
+  // Allow tutors to introduce new subjects/categories seamlessly
+  if (!db.categories.some((c) => c.name.toLowerCase() === category.toLowerCase())) {
+    db.categories.push({
+      id: generateId('cat'),
+      name: category,
+      slug: category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      educationLevel,
+      description: `Lessons and tutoring in ${category}`,
+      iconName: 'book',
+      isPopular: false,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const tutorial: Tutorial = {
+    id: generateId('tut'),
+    tutorProfileId: profile.id,
+    tutorUserId: user.id,
+    title,
+    category,
+    educationLevel,
+    examTypes: examTypes.length > 0 ? examTypes : undefined,
+    subject,
+    shortDescription,
+    detailedDescription: detailedDescription || shortDescription,
+    skillsCovered,
+    keywords,
+    teachingMode,
+    state,
+    lga,
+    city,
+    location,
+    status: desiredStatus,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  db.tutorials.unshift(tutorial);
+  saveDb();
+  res.status(201).json({ tutorial });
+});
+
+app.put('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const tut = db.tutorials.find((t) => t.id === req.params.id && t.tutorUserId === req.user!.id);
+  if (!tut) {
+    res.status(404).json({ error: 'Tutorial not found.' });
+    return;
+  }
+  if (typeof req.body?.title === 'string' && req.body.title.trim()) tut.title = safeText(req.body.title, 140);
+  if (typeof req.body?.category === 'string' && req.body.category.trim()) tut.category = safeText(req.body.category, 80);
+  if (typeof req.body?.subject === 'string') tut.subject = safeText(req.body.subject, 80) || undefined;
+  const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
+  if (req.body?.educationLevel && validLevels.includes(req.body.educationLevel)) tut.educationLevel = req.body.educationLevel;
+  if (req.body?.examTypes !== undefined) tut.examTypes = safeStringList(req.body.examTypes, 10, 40);
+  if (typeof req.body?.shortDescription === 'string') tut.shortDescription = safeText(req.body.shortDescription, 280);
+  if (typeof req.body?.detailedDescription === 'string') tut.detailedDescription = safeText(req.body.detailedDescription, 3000);
+  if (req.body?.skillsCovered !== undefined) tut.skillsCovered = safeStringList(req.body.skillsCovered, 20, 80);
+  if (req.body?.keywords !== undefined) tut.keywords = safeStringList(req.body.keywords, 20, 50);
+  if (['online', 'physical', 'both'].includes(req.body?.teachingMode)) tut.teachingMode = req.body.teachingMode;
+  if (req.body?.state !== undefined) tut.state = safeText(req.body.state, 60) || undefined;
+  if (req.body?.lga !== undefined) tut.lga = safeText(req.body.lga, 80) || undefined;
+  if (req.body?.city !== undefined) tut.city = safeText(req.body.city, 80) || undefined;
+  if (req.body?.state !== undefined || req.body?.lga !== undefined || req.body?.city !== undefined) {
+    tut.location = formatPublicLocation(tut.city, tut.lga, tut.state, tut.location);
+  } else if (typeof req.body?.location === 'string') {
+    tut.location = safeText(req.body.location, 120);
+  }
+  tut.updatedAt = new Date().toISOString();
+  saveDb();
+  res.json({ tutorial: tut });
+});
+
+app.patch('/api/tutor/tutorials/:id/status', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const tut = db.tutorials.find((t) => t.id === req.params.id && t.tutorUserId === user.id);
+  if (!tut) {
+    res.status(404).json({ error: 'Tutorial not found.' });
+    return;
+  }
+  if (tut.status === 'suspended') {
+    res.status(403).json({ error: 'This tutorial was suspended by an administrator.' });
+    return;
+  }
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({ error: 'Your tutor profile is not approved to publish.' });
+    return;
+  }
+  const action = req.body?.status === 'published' ? 'published' : 'unpublished';
+  if (action === 'published' && !getActiveSubscription(user.id)) {
+    res.status(402).json({
+      code: 'SUBSCRIPTION_REQUIRED',
+      error: 'An active subscription is required to publish tutorials.',
+    });
+    return;
+  }
+  tut.status = action;
+  tut.updatedAt = new Date().toISOString();
+  saveDb();
+  res.json({ tutorial: tut });
+});
+
+app.delete('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const idx = db.tutorials.findIndex((t) => t.id === req.params.id && t.tutorUserId === req.user!.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Tutorial not found.' });
+    return;
+  }
+  db.tutorials.splice(idx, 1);
+  saveDb();
+  res.json({ ok: true });
+});
+
+// ---------- MY LEARNERS & TUTORIAL COMPLETION ----------
+app.get('/api/tutor/learners', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const connections = db.tutorLearnerConnections
+    .filter((c) => c.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.invitedAt).getTime() - new Date(a.invitedAt).getTime());
+  const records = db.learningRecords
+    .filter((r) => r.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const exams = db.examinations.filter((e) => e.tutorUserId === req.user!.id);
+  const results = db.examinationResults.filter((r) => r.tutorUserId === req.user!.id);
+  const certificates = db.certificates.filter((c) => c.tutorUserId === req.user!.id);
+
+  res.json({ connections, records, exams, results, certificates });
+});
+
+app.post('/api/tutor/learners/invite', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({ error: 'Only approved tutors can invite learners.' });
+    return;
+  }
+  const learnerEmail = safeEmail(req.body?.learnerEmail);
+  const tutorialId = safeText(req.body?.tutorialId, 80);
+  if (!learnerEmail) {
+    res.status(400).json({ error: 'Please enter the learner’s Grobaax account email.' });
+    return;
+  }
+  const learner = db.users.find((u) => u.email === learnerEmail);
+  if (!learner) {
+    res.status(404).json({ error: 'No Grobaax account found with that email. Ask the learner to register first.' });
+    return;
+  }
+  if (learner.id === user.id) {
+    res.status(400).json({ error: 'You cannot invite yourself as a learner.' });
+    return;
+  }
+  const tutorial = tutorialId
+    ? db.tutorials.find((t) => t.id === tutorialId && t.tutorUserId === user.id)
+    : undefined;
+  const dup = db.tutorLearnerConnections.find(
+    (c) =>
+      c.tutorUserId === user.id &&
+      c.learnerUserId === learner.id &&
+      (c.tutorialId || '') === (tutorial?.id || '') &&
+      c.status !== 'declined'
+  );
+  if (dup) {
+    res.status(409).json({ error: 'An invitation or active connection already exists for this learner and tutorial.' });
+    return;
+  }
+
+  const connection = {
+    id: generateId('conn'),
+    tutorUserId: user.id,
+    tutorProfileId: profile.id,
+    tutorName: profile.fullName,
+    learnerUserId: learner.id,
+    learnerName: learner.fullName,
+    learnerEmail: learner.email,
+    tutorialId: tutorial?.id,
+    tutorialTitle: tutorial?.title || 'General Tutoring',
+    status: 'pending' as const,
+    invitedAt: new Date().toISOString(),
+  };
+  db.tutorLearnerConnections.unshift(connection);
+
+  addNotification(
+    learner.id,
+    'connection_invite',
+    'New tutor connection request',
+    `${profile.fullName} invited you to connect for "${connection.tutorialTitle}". Accept to track your learning, take exams, and receive certificates.`,
+    '/profile/learning'
+  );
+  saveDb();
+  res.status(201).json({ connection });
+});
+
+app.post('/api/tutor/learners/:recordId/complete', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const record = db.learningRecords.find(
+    (r) => r.id === req.params.recordId && r.tutorUserId === req.user!.id
+  );
+  if (!record) {
+    res.status(404).json({ error: 'Learning record not found.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  record.status = 'completed';
+  record.completedAt = nowIso;
+  record.updatedAt = nowIso;
+
+  addNotification(
+    record.learnerUserId,
+    'tutorial_completed',
+    'Tutoring marked as completed',
+    `${record.tutorName} marked "${record.tutorialTitle}" as completed. Your tutor can now assign an examination or award a certificate.`,
+    '/profile/learning'
+  );
+  saveDb();
+  res.json({ record });
+});
+
+app.get('/api/learner/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const uid = req.user!.id;
+  const connections = db.tutorLearnerConnections
+    .filter((c) => c.learnerUserId === uid)
+    .sort((a, b) => new Date(b.invitedAt).getTime() - new Date(a.invitedAt).getTime());
+  const learningRecords = db.learningRecords
+    .filter((r) => r.learnerUserId === uid)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const exams = db.examinations
+    .filter((e) => e.learnerUserId === uid)
+    .map((e) => {
+      const attempts = db.examinationAttempts.filter((a) => a.examinationId === e.id && a.learnerUserId === uid);
+      const myResults = db.examinationResults
+        .filter((r) => r.examinationId === e.id && r.learnerUserId === uid)
+        .sort((a, b) => b.percentage - a.percentage);
+      const hasCertificate = db.certificates.some(
+        (c) => c.examinationId === e.id && c.learnerUserId === uid && c.status === 'valid'
+      );
+      return {
+        ...e,
+        attemptCount: attempts.length,
+        bestResult: myResults[0] || null,
+        hasCertificate,
+      };
+    });
+  const certificates = db.certificates
+    .filter((c) => c.learnerUserId === uid)
+    .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+
+  res.json({ connections, learningRecords, examinations: exams, certificates });
+});
+
+app.post('/api/learner/connections/:id/respond', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const conn = db.tutorLearnerConnections.find(
+    (c) => c.id === req.params.id && c.learnerUserId === req.user!.id
+  );
+  if (!conn) {
+    res.status(404).json({ error: 'Invitation not found.' });
+    return;
+  }
+  if (conn.status !== 'pending') {
+    res.status(400).json({ error: 'This invitation has already been responded to.' });
+    return;
+  }
+  const decision = req.body?.decision === 'accepted' ? 'accepted' : 'declined';
+  const nowIso = new Date().toISOString();
+  conn.status = decision;
+  conn.respondedAt = nowIso;
+
+  let record = null;
+  if (decision === 'accepted') {
+    record = {
+      id: generateId('lrec'),
+      connectionId: conn.id,
+      tutorUserId: conn.tutorUserId,
+      tutorProfileId: conn.tutorProfileId,
+      tutorName: conn.tutorName,
+      learnerUserId: conn.learnerUserId,
+      learnerName: conn.learnerName,
+      tutorialId: conn.tutorialId || 'general',
+      tutorialTitle: conn.tutorialTitle || 'General Tutoring',
+      status: 'active' as const,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.learningRecords.unshift(record);
+    addNotification(
+      conn.tutorUserId,
+      'connection_accepted',
+      'Learner accepted your invitation',
+      `${conn.learnerName} connected with you for "${conn.tutorialTitle}".`,
+      '/tutor/learners'
+    );
+  }
+  saveDb();
+  res.json({ connection: conn, learningRecord: record });
+});
+
+// ---------- EXAMINATIONS (MAX 10 QUESTIONS, SERVER-SIDE MARKING) ----------
+app.get('/api/tutor/examinations', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const exams = db.examinations
+    .filter((e) => e.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map((e) => {
+      const myResults = db.examinationResults
+        .filter((r) => r.examinationId === e.id)
+        .sort((a, b) => b.percentage - a.percentage);
+      const hasCertificate = db.certificates.some(
+        (c) => c.examinationId === e.id && c.status === 'valid'
+      );
+      return {
+        ...e,
+        bestResult: myResults[0] || null,
+        attemptCount: db.examinationAttempts.filter((a) => a.examinationId === e.id).length,
+        hasCertificate,
+      };
+    });
+  res.json({ examinations: exams });
+});
+
+app.post('/api/tutor/examinations', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({ error: 'Only approved tutors can create examinations.' });
+    return;
+  }
+
+  const learningRecordId = safeText(req.body?.learningRecordId, 80);
+  const record = db.learningRecords.find(
+    (r) => r.id === learningRecordId && r.tutorUserId === user.id
+  );
+  if (!record) {
+    res.status(404).json({ error: 'Learning record not found.' });
+    return;
+  }
+  if (record.status !== 'completed') {
+    res.status(400).json({ error: 'Click "Done Tutoring" on this learner first before assigning an examination.' });
+    return;
+  }
+
+  const title = safeText(req.body?.title, 140);
+  const description = safeText(req.body?.description, 500);
+  const passMarkPercent = Math.min(100, Math.max(10, Number(req.body?.passMarkPercent) || 50));
+  const durationMinutes = req.body?.durationMinutes ? Math.min(180, Math.max(5, Number(req.body.durationMinutes))) : undefined;
+  const maxAttempts = Math.min(10, Math.max(1, Number(req.body?.maxAttempts) || 2));
+  const certificateEnabled = req.body?.certificateEnabled !== false;
+  const rawQuestions = Array.isArray(req.body?.questions) ? req.body.questions : [];
+
+  if (!title) {
+    res.status(400).json({ error: 'Examination title is required.' });
+    return;
+  }
+  if (rawQuestions.length < 1 || rawQuestions.length > 10) {
+    res.status(400).json({ error: 'Each examination must have between 1 and 10 questions.' });
+    return;
+  }
+
+  const examId = generateId('exm');
+  const validatedQuestions: ExaminationQuestion[] = [];
+  let totalMarks = 0;
+
+  for (let i = 0; i < rawQuestions.length; i += 1) {
+    const rq = rawQuestions[i] || {};
+    const type = rq.type === 'fill_in_gap' ? 'fill_in_gap' : 'objective';
+    const prompt = safeText(rq.prompt, 400);
+    const marks = Math.min(100, Math.max(1, Number(rq.marks) || 1));
+    const correctAnswer = safeText(rq.correctAnswer, 180);
+
+    if (!prompt || !correctAnswer) {
+      res.status(400).json({ error: `Question ${i + 1} requires a prompt and correct answer.` });
+      return;
+    }
+
+    if (type === 'objective') {
+      const options = safeStringList(rq.options, 6, 160);
+      if (options.length < 2) {
+        res.status(400).json({ error: `Question ${i + 1} needs at least 2 answer options.` });
+        return;
+      }
+      validatedQuestions.push({
+        id: generateId('qst'),
+        examinationId: examId,
+        orderIndex: i + 1,
+        type,
+        prompt,
+        options,
+        correctAnswer,
+        marks,
+      });
+    } else {
+      const acceptableAnswers = safeStringList(rq.acceptableAnswers, 10, 120);
+      validatedQuestions.push({
+        id: generateId('qst'),
+        examinationId: examId,
+        orderIndex: i + 1,
+        type,
+        prompt,
+        correctAnswer,
+        acceptableAnswers,
+        marks,
+      });
+    }
+    totalMarks += marks;
+  }
+
+  const nowIso = new Date().toISOString();
+  const exam: Examination = {
+    id: examId,
+    tutorUserId: user.id,
+    tutorProfileId: profile.id,
+    tutorName: profile.fullName,
+    tutorialId: record.tutorialId,
+    tutorialTitle: record.tutorialTitle,
+    learningRecordId: record.id,
+    learnerUserId: record.learnerUserId,
+    learnerName: record.learnerName,
+    title,
+    description,
+    passMarkPercent,
+    durationMinutes,
+    maxAttempts,
+    certificateEnabled,
+    questionCount: validatedQuestions.length,
+    totalMarks,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  db.examinations.unshift(exam);
+  db.examinationQuestions.push(...validatedQuestions);
+
+  addNotification(
+    record.learnerUserId,
+    'exam_assigned',
+    'New examination assigned',
+    `${profile.fullName} assigned "${title}" (${validatedQuestions.length} question${validatedQuestions.length === 1 ? '' : 's'}) for "${record.tutorialTitle}".`,
+    '/profile/exams'
+  );
+  saveDb();
+
+  res.status(201).json({ examination: { ...exam, questions: validatedQuestions } });
+});
+
+app.get('/api/examinations/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const exam = db.examinations.find((e) => e.id === req.params.id);
+  if (!exam) {
+    res.status(404).json({ error: 'Examination not found.' });
+    return;
+  }
+  const isTutor = exam.tutorUserId === user.id;
+  const isLearner = exam.learnerUserId === user.id;
+  const isAdmin = user.role === 'admin';
+  if (!isTutor && !isLearner && !isAdmin) {
+    res.status(403).json({ error: 'You do not have access to this examination.' });
+    return;
+  }
+
+  const rawQuestions = db.examinationQuestions
+    .filter((q) => q.examinationId === exam.id)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  const attempts = db.examinationAttempts.filter(
+    (a) => a.examinationId === exam.id && a.learnerUserId === exam.learnerUserId
+  );
+  const myResults = db.examinationResults
+    .filter((r) => r.examinationId === exam.id && r.learnerUserId === exam.learnerUserId)
+    .sort((a, b) => b.attemptNumber - a.attemptNumber);
+
+  // CRITICAL: Hide correct answers from learners BEFORE they submit (and while attempts remain without passing)
+  const questions = rawQuestions.map((q) => {
+    if (isTutor || isAdmin) return q;
+    const { correctAnswer: _omit1, acceptableAnswers: _omit2, ...safeQ } = q;
+    return safeQ;
+  });
+
+  res.json({
+    examination: exam,
+    questions,
+    attemptsCount: attempts.length,
+    results: myResults,
+    bestResult: [...myResults].sort((a, b) => b.percentage - a.percentage)[0] || null,
+  });
+});
+
+app.post('/api/examinations/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const exam = db.examinations.find((e) => e.id === req.params.id);
+  if (!exam || exam.learnerUserId !== user.id) {
+    res.status(403).json({ error: 'You are not assigned to this examination.' });
+    return;
+  }
+
+  const previousAttempts = db.examinationAttempts.filter(
+    (a) => a.examinationId === exam.id && a.learnerUserId === user.id
+  );
+  if (previousAttempts.length >= exam.maxAttempts) {
+    res.status(400).json({ error: `You have reached the maximum number of attempts (${exam.maxAttempts}).` });
+    return;
+  }
+
+  const questions = db.examinationQuestions
+    .filter((q) => q.examinationId === exam.id)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  const submittedMap = new Map<string, string>();
+  const rawAnswers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+  for (const item of rawAnswers) {
+    if (item?.questionId && typeof item.answer === 'string') {
+      submittedMap.set(String(item.questionId), safeText(item.answer, 300));
+    }
+  }
+
+  // Server-side automated grading engine
+  let score = 0;
+  let maxScore = 0;
+  const attemptAnswers: Array<{ questionId: string; answer: string }> = [];
+
+  for (const q of questions) {
+    const learnerAnswer = (submittedMap.get(q.id) || '').trim();
+    attemptAnswers.push({ questionId: q.id, answer: learnerAnswer });
+    maxScore += q.marks;
+
+    const normalizedLearner = learnerAnswer.toLowerCase().replace(/\s+/g, ' ');
+    const normalizedCorrect = (q.correctAnswer || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+    if (q.type === 'objective') {
+      if (normalizedLearner && normalizedLearner === normalizedCorrect) {
+        score += q.marks;
+      }
+    } else {
+      const acceptable = [
+        normalizedCorrect,
+        ...(q.acceptableAnswers || []).map((a) => a.trim().toLowerCase().replace(/\s+/g, ' ')),
+      ].filter(Boolean);
+      if (normalizedLearner && acceptable.includes(normalizedLearner)) {
+        score += q.marks;
+      }
+    }
+  }
+
+  const percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+  const passed = percentage >= exam.passMarkPercent;
+  const nowIso = new Date().toISOString();
+  const attemptNumber = previousAttempts.length + 1;
+  const attemptId = generateId('att');
+
+  db.examinationAttempts.push({
+    id: attemptId,
+    examinationId: exam.id,
+    learnerUserId: user.id,
+    attemptNumber,
+    answers: attemptAnswers,
+    startedAt: safeText(req.body?.startedAt, 40) || nowIso,
+    submittedAt: nowIso,
+  });
+
+  const result = {
+    id: generateId('res'),
+    examinationId: exam.id,
+    examinationTitle: exam.title,
+    attemptId,
+    learnerUserId: user.id,
+    learnerName: user.fullName,
+    tutorUserId: exam.tutorUserId,
+    score,
+    maxScore,
+    percentage,
+    passed,
+    attemptNumber,
+    gradedAt: nowIso,
+  };
+  db.examinationResults.unshift(result);
+
+  addNotification(
+    user.id,
+    'exam_result',
+    passed ? 'Examination passed!' : 'Examination graded',
+    `You scored ${score}/${maxScore} (${percentage}%) on "${exam.title}". Status: ${passed ? 'Passed' : 'Not passed'}.`,
+    '/profile/exams'
+  );
+  addNotification(
+    exam.tutorUserId,
+    'exam_result',
+    `${user.fullName} completed "${exam.title}"`,
+    `Score: ${score}/${maxScore} (${percentage}%) — ${passed ? 'Passed! You can now award an examination certificate.' : 'Did not meet pass mark.'}`,
+    '/tutor/examinations'
+  );
+  saveDb();
+
+  res.status(201).json({
+    result,
+    attemptsRemaining: Math.max(0, exam.maxAttempts - attemptNumber),
+  });
+});
+
+// ---------- CERTIFICATES ----------
+app.get('/api/tutor/certificates', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const certs = db.certificates
+    .filter((c) => c.tutorUserId === req.user!.id)
+    .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+  res.json({ certificates: certs });
+});
+
+app.get('/api/learner/certificates', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const certs = db.certificates
+    .filter((c) => c.learnerUserId === req.user!.id)
+    .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+  res.json({ certificates: certs });
+});
+
+app.get('/api/certificates/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const cert = db.certificates.find((c) => c.id === req.params.id);
+  if (!cert) {
+    res.status(404).json({ error: 'Certificate not found.' });
+    return;
+  }
+  const user = req.user!;
+  if (cert.learnerUserId !== user.id && cert.tutorUserId !== user.id && user.role !== 'admin') {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+  res.json({ certificate: cert });
+});
+
+app.post('/api/tutor/certificates/award', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = req.user!;
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({ error: 'Only approved tutors can award certificates.' });
+    return;
+  }
+
+  const type = req.body?.type === 'manual' ? 'manual' : 'examination';
+  const learnerUserId = safeText(req.body?.learnerUserId, 80);
+  const tutorialTitle = safeText(req.body?.tutorialTitle, 160);
+  const certificateTitle = safeText(req.body?.certificateTitle, 140) || (type === 'manual' ? 'Certificate of Participation' : 'Certificate of Achievement');
+  const description = safeText(req.body?.description, 400);
+  const organizationName = safeText(req.body?.organizationName, 140) || profile.organizationName || profile.fullName;
+  const template = (['classic_blue', 'modern_minimal', 'executive_navy'].includes(req.body?.template)
+    ? req.body.template
+    : 'classic_blue') as Certificate['template'];
+
+  const learner = db.users.find((u) => u.id === learnerUserId);
+  if (!learner) {
+    res.status(404).json({ error: 'Learner account not found.' });
+    return;
+  }
+  // Ensure tutor is connected with this learner
+  const connected = db.tutorLearnerConnections.some(
+    (c) => c.tutorUserId === user.id && c.learnerUserId === learner.id && c.status === 'accepted'
+  );
+  if (!connected) {
+    res.status(403).json({ error: 'You can only award certificates to learners connected in My Learners.' });
+    return;
+  }
+
+  let examinationId: string | undefined;
+  let examinationResultId: string | undefined;
+  let resolvedTutorialTitle = tutorialTitle;
+
+  if (type === 'examination') {
+    examinationId = safeText(req.body?.examinationId, 80);
+    const exam = db.examinations.find(
+      (e) => e.id === examinationId && e.tutorUserId === user.id && e.learnerUserId === learner.id
+    );
+    if (!exam) {
+      res.status(404).json({ error: 'Associated examination not found.' });
+      return;
+    }
+    const passingResult = db.examinationResults
+      .filter((r) => r.examinationId === exam.id && r.learnerUserId === learner.id && r.passed)
+      .sort((a, b) => b.percentage - a.percentage)[0];
+    if (!passingResult) {
+      res.status(400).json({
+        error: 'Examination-based certificates can only be awarded after the learner passes the examination.',
+      });
+      return;
+    }
+    examinationResultId = passingResult.id;
+    resolvedTutorialTitle = resolvedTutorialTitle || exam.tutorialTitle;
+  }
+
+  if (!resolvedTutorialTitle) {
+    res.status(400).json({ error: 'Course or tutorial name is required.' });
+    return;
+  }
+
+  const logoUrl = req.body?.tutorLogoUrl !== undefined
+    ? (isValidSafeImageUrl(req.body.tutorLogoUrl) ? req.body.tutorLogoUrl : undefined)
+    : profile.logoUrl;
+  const signatureUrl = req.body?.tutorSignatureUrl !== undefined
+    ? (isValidSafeImageUrl(req.body.tutorSignatureUrl) ? req.body.tutorSignatureUrl : undefined)
+    : profile.signatureUrl;
+
+  const cert: Certificate = {
+    id: generateId('cert'),
+    certificateNumber: generateCertificateNumber(),
+    type,
+    status: 'valid',
+    tutorUserId: user.id,
+    tutorProfileId: profile.id,
+    tutorName: profile.fullName,
+    organizationName,
+    tutorLogoUrl: logoUrl,
+    tutorSignatureUrl: signatureUrl,
+    learnerUserId: learner.id,
+    learnerName: learner.fullName,
+    tutorialId: safeText(req.body?.tutorialId, 80) || undefined,
+    tutorialTitle: resolvedTutorialTitle,
+    certificateTitle,
+    description:
+      description ||
+      (type === 'manual'
+        ? `Manually awarded by ${organizationName} via Grobaax in recognition of completing "${resolvedTutorialTitle}".`
+        : `Awarded for completing "${resolvedTutorialTitle}" and passing the required assessment on Grobaax.`),
+    template,
+    examinationId,
+    examinationResultId,
+    issuedAt: new Date().toISOString(),
+  };
+  db.certificates.unshift(cert);
+
+  addNotification(
+    learner.id,
+    'certificate_awarded',
+    'You received a new certificate!',
+    `${profile.fullName} awarded you "${certificateTitle}" for "${resolvedTutorialTitle}". Download your PDF or share the verification ID anytime.`,
+    '/profile/certificates'
+  );
+  saveDb();
+
+  res.status(201).json({ certificate: cert });
+});
+
+// ---------- ADMIN ROUTES (RBAC PROTECTED) ----------
+app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  runSubscriptionLifecycleSweep();
+  const db = getDb();
+  const verifiedRevenue = db.payments
+    .filter((p) => p.status === 'verified')
+    .reduce((sum, p) => sum + p.amountNgn, 0);
+  const manualRevenue = db.subscriptions
+    .filter((s) => s.source === 'admin_manual' && !String(s.lastPaymentRef || '').startsWith('SEED-REF'))
+    .reduce((sum, s) => sum + s.priceNgn, 0);
+
+  res.json({
+    metrics: {
+      totalUsers: db.users.length,
+      approvedTutors: db.tutorProfiles.filter((p) => p.status === 'approved').length,
+      pendingApplications: db.tutorApplications.filter((a) => a.status === 'pending').length,
+      activeSubscriptions: db.subscriptions.filter((s) => s.status === 'active').length,
+      expiredSubscriptions: db.subscriptions.filter((s) => s.status === 'expired').length,
+      publishedTutorials: db.tutorials.filter((t) => t.status === 'published').length,
+      disabledTutorials: db.tutorials.filter((t) => t.status === 'inactive_expired' || t.status === 'suspended' || t.status === 'unpublished').length,
+      totalExaminations: db.examinations.length,
+      certificatesIssued: db.certificates.length,
+      subscriptionRevenueNgn: verifiedRevenue + manualRevenue,
+      openReports: db.reports.filter((r) => r.status === 'open').length,
+    },
+    pendingApplications: db.tutorApplications.filter((a) => a.status === 'pending').slice(0, 6),
+    recentAuditLogs: db.auditLogs.slice(0, 8),
+  });
+});
+
+app.get('/api/admin/tutor-applications', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ applications: db.tutorApplications });
+});
+
+app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const application = db.tutorApplications.find((a) => a.id === req.params.id);
+  if (!application) {
+    res.status(404).json({ error: 'Application not found.' });
+    return;
+  }
+  const decision = safeText(req.body?.decision, 20);
+  const adminNote = safeText(req.body?.adminNote, 400);
+  if (!['approved', 'rejected', 'suspended'].includes(decision)) {
+    res.status(400).json({ error: 'Decision must be approved, rejected, or suspended.' });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  application.status = decision as TutorApplication['status'];
+  application.adminNote = adminNote;
+  application.reviewedAt = nowIso;
+  application.reviewedBy = req.user!.id;
+
+  const applicant = db.users.find((u) => u.id === application.userId);
+  let profile = db.tutorProfiles.find((p) => p.userId === application.userId);
+
+  if (decision === 'approved') {
+    if (!profile) {
+      profile = {
+        id: generateId('tprof'),
+        userId: application.userId,
+        fullName: application.fullName,
+        avatarUrl: application.avatarUrl,
+        phone: application.phone,
+        whatsappNumber: application.whatsappNumber,
+        state: application.state,
+        lga: application.lga,
+        city: application.city,
+        location: application.location,
+        educationLevels: application.educationLevel ? [application.educationLevel] : undefined,
+        examTypes: application.examTypes,
+        academicStatus: application.academicStatus,
+        portfolioUrl: application.portfolioUrl,
+        bio: application.bio,
+        experience: application.experience,
+        expertise: application.expertise,
+        teachingMode: application.teachingMode,
+        status: 'approved',
+        organizationName: application.fullName,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.tutorProfiles.unshift(profile);
+    } else {
+      profile.status = 'approved';
+      profile.state = application.state || profile.state;
+      profile.lga = application.lga || profile.lga;
+      profile.city = application.city || profile.city;
+      profile.location = application.location || profile.location;
+      if (application.educationLevel && !(profile.educationLevels || []).includes(application.educationLevel)) {
+        profile.educationLevels = [...(profile.educationLevels || []), application.educationLevel];
+      }
+      profile.examTypes = application.examTypes || profile.examTypes;
+      profile.academicStatus = application.academicStatus || profile.academicStatus;
+      profile.portfolioUrl = application.portfolioUrl || profile.portfolioUrl;
+      profile.updatedAt = nowIso;
+    }
+    if (applicant && applicant.role === 'learner') {
+      applicant.role = 'tutor';
+    }
+    addNotification(
+      application.userId,
+      'application_approved',
+      'Your tutor profile is approved!',
+      'Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.',
+      '/tutor'
+    );
+  } else if (decision === 'rejected') {
+    if (profile) {
+      profile.status = 'rejected';
+      profile.updatedAt = nowIso;
+    }
+    addNotification(
+      application.userId,
+      'application_rejected',
+      'Update on your tutor application',
+      `Your tutor application was not approved.${adminNote ? ` Note: ${adminNote}` : ''}`,
+      '/profile'
+    );
+  } else if (decision === 'suspended' && profile) {
+    profile.status = 'suspended';
+    profile.updatedAt = nowIso;
+  }
+
+  addAuditLog(
+    req.user!,
+    `TUTOR_APPLICATION_${decision.toUpperCase()}`,
+    'tutorApplication',
+    application.id,
+    `${application.fullName} marked as ${decision}. ${adminNote}`
+  );
+  saveDb();
+  res.json({ application, profile: profile || null });
+});
+
+app.get('/api/admin/tutors', requireAdmin, (_req, res) => {
+  const db = getDb();
+  const list = db.tutorProfiles.map((p) => ({
+    ...p,
+    hasActiveSubscription: Boolean(getActiveSubscription(p.userId)),
+    tutorialCount: db.tutorials.filter((t) => t.tutorProfileId === p.id).length,
+    publishedCount: db.tutorials.filter((t) => t.tutorProfileId === p.id && t.status === 'published').length,
+  }));
+  res.json({ tutors: list });
+});
+
+app.post('/api/admin/tutors/:profileId/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const profile = db.tutorProfiles.find((p) => p.id === req.params.profileId);
+  if (!profile) {
+    res.status(404).json({ error: 'Tutor profile not found.' });
+    return;
+  }
+  const newStatus = req.body?.status === 'approved' ? 'approved' : 'suspended';
+  profile.status = newStatus;
+  profile.updatedAt = new Date().toISOString();
+
+  // Suspension overrides active subscription — immediately hides listings
+  if (newStatus === 'suspended') {
+    addNotification(
+      profile.userId,
+      'tutor_suspended',
+      'Tutor account suspended',
+      'Your tutor profile has been suspended by an administrator. Your listings are hidden until reactivated.',
+      '/tutor'
+    );
+  } else {
+    addNotification(
+      profile.userId,
+      'tutor_reactivated',
+      'Tutor account reactivated',
+      'Your tutor profile has been reactivated. If you have an active subscription, your published tutorials are visible again.',
+      '/tutor'
+    );
+  }
+
+  addAuditLog(
+    req.user!,
+    newStatus === 'suspended' ? 'TUTOR_SUSPENDED' : 'TUTOR_REACTIVATED',
+    'tutorProfile',
+    profile.id,
+    `${profile.fullName} set to ${newStatus}.`
+  );
+  saveDb();
+  res.json({ profile });
+});
+
+app.get('/api/admin/tutorials', requireAdmin, (_req, res) => {
+  const db = getDb();
+  const list = db.tutorials.map((t) => {
+    const profile = db.tutorProfiles.find((p) => p.id === t.tutorProfileId);
+    return {
+      ...t,
+      tutorName: profile?.fullName || 'Unknown tutor',
+      tutorStatus: profile?.status || 'pending',
+    };
+  });
+  res.json({ tutorials: list });
+});
+
+app.post('/api/admin/tutorials/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const tut = db.tutorials.find((t) => t.id === req.params.id);
+  if (!tut) {
+    res.status(404).json({ error: 'Tutorial not found.' });
+    return;
+  }
+  const action = safeText(req.body?.status, 20);
+  const note = safeText(req.body?.note, 300);
+  if (action === 'delete') {
+    db.tutorials = db.tutorials.filter((t) => t.id !== tut.id);
+    addAuditLog(req.user!, 'TUTORIAL_DELETED', 'tutorial', tut.id, `Removed "${tut.title}". ${note}`);
+    saveDb();
+    res.json({ deleted: true });
+    return;
+  }
+  if (!['published', 'unpublished', 'suspended'].includes(action)) {
+    res.status(400).json({ error: 'Invalid status action.' });
+    return;
+  }
+  tut.status = action as Tutorial['status'];
+  if (note) tut.adminFlagNote = note;
+  tut.updatedAt = new Date().toISOString();
+  addAuditLog(req.user!, `TUTORIAL_${action.toUpperCase()}`, 'tutorial', tut.id, `"${tut.title}" set to ${action}. ${note}`);
+  saveDb();
+  res.json({ tutorial: tut });
+});
+
+app.get('/api/admin/users', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ users: db.users.map((u) => toPublicUser(u)) });
+});
+
+app.post('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const target = db.users.find((u) => u.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  if (target.role === 'admin') {
+    res.status(400).json({ error: 'Admin accounts cannot be suspended here.' });
+    return;
+  }
+  target.status = req.body?.status === 'suspended' ? 'suspended' : 'active';
+  addAuditLog(req.user!, `USER_${target.status.toUpperCase()}`, 'user', target.id, `${target.email} set to ${target.status}.`);
+  saveDb();
+  res.json({ user: toPublicUser(target) });
+});
+
+app.get('/api/admin/subscriptions', requireAdmin, (_req, res) => {
+  runSubscriptionLifecycleSweep();
+  const db = getDb();
+  const list = db.subscriptions.map((s) => {
+    const profile = db.tutorProfiles.find((p) => p.userId === s.tutorUserId);
+    return { ...s, tutorName: profile?.fullName || 'Unknown' };
+  });
+  res.json({ subscriptions: list });
+});
+
+app.post('/api/admin/subscriptions/manual', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const tutorUserId = safeText(req.body?.tutorUserId, 80);
+  const action = req.body?.action === 'deactivate' ? 'deactivate' : 'activate';
+  const planId = safeText(req.body?.planId, 80);
+  const note = safeText(req.body?.note, 300);
+
+  const profile = db.tutorProfiles.find((p) => p.userId === tutorUserId || p.id === tutorUserId);
+  if (!profile) {
+    res.status(404).json({ error: 'Tutor profile not found.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+
+  if (action === 'deactivate') {
+    for (const sub of db.subscriptions) {
+      if (sub.tutorUserId === profile.userId && sub.status === 'active') {
+        sub.status = 'expired';
+        sub.updatedAt = nowIso;
+      }
+    }
+    for (const tut of db.tutorials) {
+      if (tut.tutorUserId === profile.userId && tut.status === 'published') {
+        tut.status = 'inactive_expired';
+        tut.updatedAt = nowIso;
+      }
+    }
+    addAuditLog(
+      req.user!,
+      'SUBSCRIPTION_MANUAL_DEACTIVATE',
+      'subscription',
+      profile.userId,
+      `Manually deactivated subscription for ${profile.fullName}. ${note}`
+    );
+    saveDb();
+    res.json({ ok: true });
+    return;
+  }
+
+  const plan = db.subscriptionPlans.find((p) => p.id === planId) || db.subscriptionPlans[0];
+  if (!plan) {
+    res.status(400).json({ error: 'No subscription plan available.' });
+    return;
+  }
+  for (const sub of db.subscriptions) {
+    if (sub.tutorUserId === profile.userId && sub.status === 'active') {
+      sub.status = 'cancelled';
+      sub.updatedAt = nowIso;
+    }
+  }
+  const expiresAt = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const sub = {
+    id: generateId('sub'),
+    tutorUserId: profile.userId,
+    tutorProfileId: profile.id,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: plan.billingCycle,
+    priceNgn: plan.priceNgn,
+    status: 'active' as const,
+    startedAt: nowIso,
+    expiresAt,
+    lastPaymentRef: `ADMIN-MANUAL-${Date.now()}`,
+    source: 'admin_manual' as const,
+    remindersSent: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  db.subscriptions.unshift(sub);
+  const reactivatedCount = reactivateEligibleTutorTutorials(profile.userId);
+  addNotification(
+    profile.userId,
+    'subscription_activated',
+    'Subscription activated by admin',
+    `Your ${plan.name} plan is active until ${new Date(expiresAt).toLocaleDateString()}.${reactivatedCount > 0 ? ` ${reactivatedCount} tutorial(s) reactivated.` : ''}`,
+    '/tutor/subscription'
+  );
+  addAuditLog(
+    req.user!,
+    'SUBSCRIPTION_MANUAL_ACTIVATE',
+    'subscription',
+    sub.id,
+    `Manually activated ${plan.name} for ${profile.fullName}. ${note}`
+  );
+  saveDb();
+  res.json({ subscription: sub, reactivatedCount });
+});
+
+app.get('/api/admin/payments', requireAdmin, (_req, res) => {
+  const db = getDb();
+  const payments = db.payments.map((p) => {
+    const user = db.users.find((u) => u.id === p.tutorUserId);
+    return { ...p, tutorName: user?.fullName || 'Unknown', tutorEmail: user?.email || '' };
+  });
+  res.json({ payments });
+});
+
+app.get('/api/admin/plans', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ plans: db.subscriptionPlans });
+});
+
+app.post('/api/admin/plans', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const name = safeText(req.body?.name, 80);
+  const billingCycle = (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)
+    ? req.body.billingCycle
+    : 'monthly') as BillingCycle;
+  const priceNgn = Math.max(100, Number(req.body?.priceNgn) || 2000);
+  const durationDays = Math.max(1, Number(req.body?.durationDays) || 30);
+  const features = safeStringList(req.body?.features, 10, 120);
+  const isActive = req.body?.isActive !== false;
+  const isRecommended = Boolean(req.body?.isRecommended);
+
+  if (!name) {
+    res.status(400).json({ error: 'Plan name is required.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const plan = {
+    id: generateId('plan'),
+    name,
+    billingCycle,
+    priceNgn,
+    durationDays,
+    features: features.length ? features : ['Publish unlimited tutorials'],
+    isActive,
+    isRecommended,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  db.subscriptionPlans.push(plan);
+  addAuditLog(req.user!, 'PLAN_CREATED', 'subscriptionPlan', plan.id, `Created plan ${name} (₦${priceNgn}).`);
+  saveDb();
+  res.status(201).json({ plan });
+});
+
+app.put('/api/admin/plans/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const plan = db.subscriptionPlans.find((p) => p.id === req.params.id);
+  if (!plan) {
+    res.status(404).json({ error: 'Plan not found.' });
+    return;
+  }
+  if (typeof req.body?.name === 'string' && req.body.name.trim()) plan.name = safeText(req.body.name, 80);
+  if (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)) plan.billingCycle = req.body.billingCycle;
+  if (req.body?.priceNgn !== undefined) plan.priceNgn = Math.max(100, Number(req.body.priceNgn) || plan.priceNgn);
+  if (req.body?.durationDays !== undefined) plan.durationDays = Math.max(1, Number(req.body.durationDays) || plan.durationDays);
+  if (req.body?.features !== undefined) plan.features = safeStringList(req.body.features, 10, 120);
+  if (req.body?.isActive !== undefined) plan.isActive = Boolean(req.body.isActive);
+  if (req.body?.isRecommended !== undefined) plan.isRecommended = Boolean(req.body.isRecommended);
+  plan.updatedAt = new Date().toISOString();
+  addAuditLog(req.user!, 'PLAN_UPDATED', 'subscriptionPlan', plan.id, `Updated plan ${plan.name} (₦${plan.priceNgn}).`);
+  saveDb();
+  res.json({ plan });
+});
+
+app.get('/api/admin/examinations', requireAdmin, (_req, res) => {
+  const db = getDb();
+  const examinations = db.examinations.map((e) => ({
+    ...e,
+    attemptsCount: db.examinationAttempts.filter((a) => a.examinationId === e.id).length,
+    bestResult: db.examinationResults
+      .filter((r) => r.examinationId === e.id)
+      .sort((a, b) => b.percentage - a.percentage)[0] || null,
+  }));
+  res.json({ examinations });
+});
+
+app.get('/api/admin/certificates', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ certificates: db.certificates });
+});
+
+app.post('/api/admin/certificates/:id/revoke', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const cert = db.certificates.find((c) => c.id === req.params.id);
+  if (!cert) {
+    res.status(404).json({ error: 'Certificate not found.' });
+    return;
+  }
+  const reason = safeText(req.body?.reason, 300) || 'Revoked by administrator review.';
+  cert.status = 'revoked';
+  cert.revokedAt = new Date().toISOString();
+  cert.revokeReason = reason;
+  addNotification(
+    cert.learnerUserId,
+    'certificate_revoked',
+    'Certificate status updated',
+    `Certificate ${cert.certificateNumber} for "${cert.tutorialTitle}" has been revoked. Reason: ${reason}`,
+    '/profile/certificates'
+  );
+  addAuditLog(req.user!, 'CERTIFICATE_REVOKED', 'certificate', cert.id, `Revoked ${cert.certificateNumber}. ${reason}`);
+  saveDb();
+  res.json({ certificate: cert });
+});
+
+app.get('/api/admin/reports', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ reports: db.reports });
+});
+
+app.post('/api/admin/reports/:id/resolve', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const report = db.reports.find((r) => r.id === req.params.id);
+  if (!report) {
+    res.status(404).json({ error: 'Report not found.' });
+    return;
+  }
+  report.status = req.body?.status === 'reviewed' ? 'reviewed' : 'resolved';
+  report.adminNote = safeText(req.body?.adminNote, 300);
+  report.resolvedAt = new Date().toISOString();
+  addAuditLog(req.user!, 'REPORT_RESOLVED', 'report', report.id, `Marked report ${report.id} as ${report.status}.`);
+  saveDb();
+  res.json({ report });
+});
+
+app.get('/api/admin/categories', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ categories: db.categories });
+});
+
+app.post('/api/admin/categories', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const name = safeText(req.body?.name, 80);
+  const description = safeText(req.body?.description, 200);
+  const iconName = safeText(req.body?.iconName, 30) || 'book';
+  const isPopular = Boolean(req.body?.isPopular);
+  if (!name) {
+    res.status(400).json({ error: 'Category name is required.' });
+    return;
+  }
+  if (db.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+    res.status(409).json({ error: 'Category already exists.' });
+    return;
+  }
+  const cat = {
+    id: generateId('cat'),
+    name,
+    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    description: description || `Lessons in ${name}`,
+    iconName,
+    isPopular,
+    createdAt: new Date().toISOString(),
+  };
+  db.categories.push(cat);
+  addAuditLog(req.user!, 'CATEGORY_CREATED', 'category', cat.id, `Added category ${name}.`);
+  saveDb();
+  res.status(201).json({ category: cat });
+});
+
+app.delete('/api/admin/categories/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  db.categories = db.categories.filter((c) => c.id !== req.params.id);
+  addAuditLog(req.user!, 'CATEGORY_DELETED', 'category', req.params.id, `Deleted category ${req.params.id}.`);
+  saveDb();
+  res.json({ ok: true });
+});
+
+// Admin CRUD: Subjects
+app.get('/api/admin/subjects', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ subjects: db.subjects || [] });
+});
+
+app.post('/api/admin/subjects', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const name = safeText(req.body?.name, 80);
+  const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
+  const educationLevel = validLevels.includes(req.body?.educationLevel) ? req.body.educationLevel : 'secondary_school';
+  if (!name) {
+    res.status(400).json({ error: 'Subject name is required.' });
+    return;
+  }
+  const item = { id: generateId('sub'), name, educationLevel, createdAt: new Date().toISOString() };
+  db.subjects = db.subjects || [];
+  db.subjects.push(item);
+  addAuditLog(req.user!, 'SUBJECT_CREATED', 'subject', item.id, `Added subject ${name} (${educationLevel}).`);
+  saveDb();
+  res.status(201).json({ subject: item });
+});
+
+app.delete('/api/admin/subjects/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  db.subjects = (db.subjects || []).filter((s) => s.id !== req.params.id);
+  saveDb();
+  res.json({ ok: true });
+});
+
+// Admin CRUD: Exam Types
+app.get('/api/admin/exam-types', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ examTypes: db.examTypes || [] });
+});
+
+app.post('/api/admin/exam-types', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const name = safeText(req.body?.name, 60);
+  const fullTitle = safeText(req.body?.fullTitle, 100) || `${name} Preparation`;
+  const description = safeText(req.body?.description, 220) || `Exam preparation tutoring for ${name}.`;
+  if (!name) {
+    res.status(400).json({ error: 'Exam type name is required.' });
+    return;
+  }
+  const item = { id: generateId('ext'), name, fullTitle, description, createdAt: new Date().toISOString() };
+  db.examTypes = db.examTypes || [];
+  db.examTypes.push(item);
+  addAuditLog(req.user!, 'EXAM_TYPE_CREATED', 'examType', item.id, `Added exam type ${name}.`);
+  saveDb();
+  res.status(201).json({ examType: item });
+});
+
+app.delete('/api/admin/exam-types/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  db.examTypes = (db.examTypes || []).filter((e) => e.id !== req.params.id);
+  saveDb();
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/settings', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({
+    settings: {
+      ...db.settings,
+      paystackConfigured: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
+    },
+  });
+});
+
+app.put('/api/admin/settings', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  if (typeof req.body?.platformName === 'string' && req.body.platformName.trim()) {
+    db.settings.platformName = safeText(req.body.platformName, 60);
+  }
+  if (typeof req.body?.slogan === 'string' && req.body.slogan.trim()) {
+    db.settings.slogan = safeText(req.body.slogan, 140);
+  }
+  if (typeof req.body?.supportEmail === 'string') {
+    const email = safeEmail(req.body.supportEmail);
+    if (email) db.settings.supportEmail = email;
+  }
+  if (req.body?.allowReapplyAfterRejection !== undefined) {
+    db.settings.allowReapplyAfterRejection = Boolean(req.body.allowReapplyAfterRejection);
+  }
+  addAuditLog(req.user!, 'SETTINGS_UPDATED', 'settings', 'platform', 'Updated platform settings.');
+  saveDb();
+  res.json({
+    settings: {
+      ...db.settings,
+      paystackConfigured: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
+    },
+  });
+});
+
+app.get('/api/admin/audit-logs', requireAdmin, (_req, res) => {
+  const db = getDb();
+  res.json({ auditLogs: db.auditLogs.slice(0, 200) });
+});
+
+app.post('/api/admin/run-expiry-sweep', requireAdmin, (req: AuthedRequest, res: Response) => {
+  const result = runSubscriptionLifecycleSweep();
+  addAuditLog(
+    req.user!,
+    'EXPIRY_SWEEP_RUN',
+    'subscription',
+    'all',
+    `Expired: ${result.expiredCount}, Reminders: ${result.remindersSentCount}`
+  );
+  saveDb();
+  res.json(result);
+});
+
+// Unknown API routes return clean JSON 404
+app.use('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+function getPublicSiteOrigin(req: express.Request): string {
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl;
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0].trim();
+  return `${proto}://${host}`.replace(/\/+$/, '');
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+app.get('/robots.txt', (req, res) => {
+  const origin = getPublicSiteOrigin(req);
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /about',
+    'Allow: /search',
+    'Allow: /tutorials/',
+    'Allow: /tutors/',
+    'Allow: /verify',
+    'Disallow: /api/',
+    'Disallow: /admin',
+    'Disallow: /tutor/',
+    'Disallow: /profile',
+    'Disallow: /auth',
+    'Disallow: /notifications',
+    'Disallow: /exams/',
+    '',
+    `Sitemap: ${origin}/sitemap.xml`,
+    '',
+  ];
+  res.type('text/plain').send(lines.join('\n'));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getPublicSiteOrigin(req);
+  const db = getDb();
+  const visibleTutorials = getPublicVisibleTutorials();
+
+  interface SitemapEntry {
+    loc: string;
+    lastmod?: string;
+    changefreq: 'daily' | 'weekly' | 'monthly';
+    priority: string;
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const entries: SitemapEntry[] = [
+    { loc: `${origin}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
+    { loc: `${origin}/search`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+    { loc: `${origin}/about`, lastmod: today, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${origin}/verify`, lastmod: today, changefreq: 'monthly', priority: '0.5' },
+  ];
+
+  // Key academic level and Nigerian school exam landing searches
+  for (const level of ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational']) {
+    entries.push({
+      loc: `${origin}/search?level=${encodeURIComponent(level)}`,
+      lastmod: today,
+      changefreq: 'weekly',
+      priority: '0.8',
+    });
+  }
+  for (const exam of db.examTypes) {
+    entries.push({
+      loc: `${origin}/search?exam=${encodeURIComponent(exam.name)}`,
+      lastmod: today,
+      changefreq: 'weekly',
+      priority: '0.8',
+    });
+  }
+
+  // Live published tutorials (already filtered by approved tutor + active subscription)
+  for (const tutorial of visibleTutorials) {
+    const lastmod = (tutorial.updatedAt || tutorial.createdAt || today).slice(0, 10);
+    entries.push({
+      loc: `${origin}/tutorials/${encodeURIComponent(tutorial.id)}`,
+      lastmod,
+      changefreq: 'weekly',
+      priority: '0.7',
+    });
+  }
+
+  // Approved, non-suspended tutors with active subscriptions
+  const activeProfileIds = new Set(visibleTutorials.map((t) => t.tutorProfileId));
+  for (const profile of db.tutorProfiles) {
+    if (profile.status !== 'approved') continue;
+    const owner = db.users.find((u) => u.id === profile.userId);
+    if (owner?.status === 'suspended') continue;
+    if (!activeProfileIds.has(profile.id) && !getActiveSubscription(profile.userId)) continue;
+    const lastmod = (profile.updatedAt || profile.createdAt || today).slice(0, 10);
+    entries.push({
+      loc: `${origin}/tutors/${encodeURIComponent(profile.id)}`,
+      lastmod,
+      changefreq: 'weekly',
+      priority: '0.7',
+    });
+  }
+
+  const xmlBody = entries
+    .map((e) =>
+      [
+        '  <url>',
+        `    <loc>${escapeXml(e.loc)}</loc>`,
+        e.lastmod ? `    <lastmod>${escapeXml(e.lastmod)}</lastmod>` : '',
+        `    <changefreq>${e.changefreq}</changefreq>`,
+        `    <priority>${e.priority}</priority>`,
+        '  </url>',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    )
+    .join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xmlBody}\n</urlset>\n`;
+  res.type('application/xml').send(xml);
+});
+
+// Boot & Vite middleware / static serving
+async function startServer() {
+  ensureDirectories();
+  getDb();
+  enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+  ensureEducationalTaxonomyAndLocations();
+  runSubscriptionLifecycleSweep();
+
+  // Automated subscription lifecycle scheduler (runs every 60 seconds)
+  setInterval(() => {
+    try {
+      runSubscriptionLifecycleSweep();
+    } catch {
+      // Keep scheduler resilient
+    }
+  }, 60 * 1000).unref();
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Grobaax server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

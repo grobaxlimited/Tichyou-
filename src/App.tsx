@@ -56,8 +56,20 @@ function RouterView() {
     return <TutorProfilePublicPage profileId={decodeURIComponent(path.slice('/tutors/'.length))} />;
   }
 
+  if (path === '/auth/reset') {
+    return <AuthPage initialMode="reset" nextRoute={params.get('next') || '/profile'} />;
+  }
+
   if (path === '/auth') {
-    const mode = params.get('mode') === 'register' ? 'register' : 'login';
+    const rawMode = params.get('mode');
+    const mode =
+      rawMode === 'register'
+        ? 'register'
+        : rawMode === 'forgot'
+          ? 'forgot'
+          : rawMode === 'reset'
+            ? 'reset'
+            : 'login';
     return <AuthPage initialMode={mode} nextRoute={params.get('next') || '/profile'} />;
   }
 

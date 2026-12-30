@@ -122,6 +122,34 @@ export async function sendSupabasePasswordReset(email: string, redirectTo?: stri
 }
 
 /**
+ * Updates the signed-in (or password-recovery) user's password in Supabase Auth.
+ */
+export async function updateSupabasePassword(newPassword: string): Promise<void> {
+  const supabase = await requireSupabaseClient();
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+/**
+ * Resends the Supabase email confirmation link for a newly registered user.
+ */
+export async function resendSupabaseConfirmation(email: string, emailRedirectTo?: string): Promise<void> {
+  const supabase = await requireSupabaseClient();
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+    options: { emailRedirectTo },
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+/**
  * Subscribes to Supabase auth state changes (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, etc.).
  * Returns an unsubscribe cleanup function safe to use inside React useEffect.
  */

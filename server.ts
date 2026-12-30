@@ -686,6 +686,148 @@ app.post('/api/auth/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * Exchanges a verified Supabase Auth access token for a server-verified Grobaax session.
+ * Strictly enforces that ONLY ALLOWED_ADMIN_SUPABASE_UID may receive the admin role.
+ */
+app.post('/api/auth/supabase/sync', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication token is required.' });
+    return;
+  }
+
+  const supabaseToken = authHeader.slice(7).trim();
+  if (!supabaseToken) {
+    res.status(401).json({ error: 'Authentication token is required.' });
+    return;
+  }
+
+  let supabaseUser;
+  try {
+    supabaseUser = await verifySupabaseAccessToken(supabaseToken);
+  } catch {
+    res.status(503).json({ error: 'Unable to reach Supabase authentication right now.' });
+    return;
+  }
+
+  if (!supabaseUser || !supabaseUser.email) {
+    res.status(401).json({ error: 'Invalid or expired authentication session.' });
+    return;
+  }
+
+  const db = getDb();
+  const email = safeEmail(supabaseUser.email);
+  const meta = (supabaseUser.user_metadata || {}) as {
+    full_name?: string;
+    phone?: string;
+    state?: string;
+    lga?: string;
+    city?: string;
+  };
+  const isAdmin = isAllowedAdminUid(supabaseUser.id);
+  const fullName =
+    safeText(req.body?.fullName, 120) ||
+    safeText(meta.full_name, 120) ||
+    (isAdmin ? 'Grobaax Administrator' : email.split('@')[0]);
+  const phone = safeText(req.body?.phone, 30) || safeText(meta.phone, 30) || undefined;
+  const state = safeText(req.body?.state, 60) || safeText(meta.state, 60) || undefined;
+  const lga = safeText(req.body?.lga, 80) || safeText(meta.lga, 80) || undefined;
+  const city = safeText(req.body?.city, 80) || safeText(meta.city, 80) || undefined;
+  const location = formatPublicLocation(city, lga, state, '');
+
+  if (isAdmin) {
+    enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+  }
+
+  // Match strictly by Supabase UID first
+  let user = db.users.find((u) => u.id.toLowerCase() === supabaseUser.id.toLowerCase());
+  if (!user && !isAdmin) {
+    // Allow linking a non-admin local user with the same email (never allowing admin escalation)
+    const emailMatch = db.users.find((u) => u.email.toLowerCase() === email && u.role !== 'admin');
+    if (emailMatch && !isAllowedAdminUid(emailMatch.id)) {
+      user = emailMatch;
+    }
+  }
+
+  if (!user) {
+    user = {
+      id: supabaseUser.id,
+      fullName,
+      email,
+      passwordHash: 'supabase-auth',
+      role: isAdmin ? 'admin' : 'learner',
+      status: 'active',
+      phone,
+      state,
+      lga,
+      city,
+      location: location || undefined,
+      createdAt: supabaseUser.created_at || new Date().toISOString(),
+    };
+    db.users.push(user);
+    if (isAdmin) {
+      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
+        db.adminUsers.push({
+          id: 'admr_supabase_primary',
+          userId: ALLOWED_ADMIN_SUPABASE_UID,
+          email,
+          fullName: user.fullName,
+          createdAt: new Date().toISOString(),
+          source: 'supabase_uid',
+        });
+      }
+      addAuditLog(user, 'ADMIN_SUPABASE_LOGIN', 'admin', user.id, 'Authorized administrator signed in via Supabase Auth.');
+    } else {
+      addNotification(
+        user.id,
+        'welcome',
+        'Welcome to Grobaax',
+        'Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.',
+        '/search'
+      );
+    }
+    saveDb();
+  } else {
+    let dirty = false;
+    if (user.status === 'suspended' && !isAdmin) {
+      res.status(403).json({ error: 'Your account has been suspended. Please contact support.' });
+      return;
+    }
+    if (isAdmin) {
+      if (user.role !== 'admin') { user.role = 'admin'; dirty = true; }
+      if (user.status !== 'active') { user.status = 'active'; dirty = true; }
+      if (!db.adminUsers.some((a) => isAllowedAdminUid(a.userId))) {
+        db.adminUsers.push({
+          id: 'admr_supabase_primary',
+          userId: ALLOWED_ADMIN_SUPABASE_UID,
+          email,
+          fullName: user.fullName,
+          createdAt: new Date().toISOString(),
+          source: 'supabase_uid',
+        });
+        dirty = true;
+      }
+    } else if (user.role === 'admin' && !isAllowedAdminUid(user.id)) {
+      user.role = 'learner';
+      dirty = true;
+    }
+    if (user.email !== email) { user.email = email; dirty = true; }
+    if (!user.fullName && fullName) { user.fullName = fullName; dirty = true; }
+    if (!user.phone && phone) { user.phone = phone; dirty = true; }
+    if (!user.state && state) { user.state = state; dirty = true; }
+    if (!user.lga && lga) { user.lga = lga; dirty = true; }
+    if (!user.city && city) { user.city = city; dirty = true; }
+    if (!user.location && location) { user.location = location; dirty = true; }
+    if (user.passwordHash !== 'supabase-auth') { user.passwordHash = 'supabase-auth'; dirty = true; }
+    if (dirty) saveDb();
+  }
+
+  const token = signSessionToken(user.id, user.role);
+  res.json({ token, user: toPublicUser(user) });
+});
+
 app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
   const db = getDb();
   const unreadNotifications = db.notifications.filter((n) => n.userId === req.user!.id && !n.isRead).length;

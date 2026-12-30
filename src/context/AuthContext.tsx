@@ -1,11 +1,26 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest, setSessionToken } from '../lib/api';
+import {
+  getSupabaseSession,
+  resendSupabaseConfirmation,
+  sendSupabasePasswordReset,
+  signInWithEmail,
+  signOutFromSupabase,
+  signUpWithEmail,
+  subscribeToSupabaseAuthChanges,
+  updateSupabasePassword,
+} from '../lib/supabaseAuth';
 import type { Category, PlatformSettings, SubscriptionPlan, UserPublic } from '../types';
 
 export interface ToastMessage {
   id: string;
   tone: 'info' | 'success' | 'error';
   text: string;
+}
+
+export interface RegisterResult {
+  user: UserPublic | null;
+  requiresEmailConfirmation: boolean;
 }
 
 interface AppContextValue {
@@ -24,7 +39,10 @@ interface AppContextValue {
     lga?: string;
     city?: string;
     location?: string;
-  }) => Promise<UserPublic>;
+  }) => Promise<RegisterResult>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
+  resendConfirmation: (email: string) => Promise<void>;
   setSession: (token: string, nextUser: UserPublic) => void;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
@@ -41,6 +59,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 function readInitialRoute(): string {
   const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash || '';
+  if (hash.includes('type=recovery')) return '/auth/reset';
   const routeParam = params.get('route');
   if (routeParam && routeParam.startsWith('/')) return routeParam;
   const verifyParam = params.get('verify');
@@ -48,9 +68,22 @@ function readInitialRoute(): string {
   return '/';
 }
 
+async function syncSupabaseSessionWithServer(
+  accessToken: string,
+  extraProfile?: { fullName?: string; phone?: string; state?: string; lga?: string; city?: string }
+): Promise<{ token: string; user: UserPublic }> {
+  return apiRequest<{ token: string; user: UserPublic }>('/api/auth/supabase/sync', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(extraProfile || {}),
+  });
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserPublic | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [route, setRoute] = useState<string>(readInitialRoute);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -126,22 +159,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshMeta();
   }, [refreshMeta]);
 
-  const setSession = useCallback((token: string, nextUser: UserPublic) => {
-    setSessionToken(token);
-    setUser(nextUser);
-    refreshMe();
-  }, [refreshMe]);
+  // Restore existing Supabase session and listen for password recovery / sign-out events
+  useEffect(() => {
+    let active = true;
+    let unsubscribe = () => {};
 
-  const login = useCallback(async (email: string, password: string) => {
-    const data = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-    setSessionToken(data.token);
-    setUser(data.user);
-    refreshMe();
-    return data.user;
-  }, [refreshMe]);
+    async function initAuth() {
+      try {
+        const isRecoveryUrl = (window.location.hash || '').includes('type=recovery');
+        const session = await getSupabaseSession();
+        if (active && session?.access_token && !isRecoveryUrl) {
+          const synced = await syncSupabaseSessionWithServer(session.access_token);
+          if (active) {
+            setSessionToken(synced.token);
+            setUser(synced.user);
+            await refreshMe();
+          }
+        }
+      } catch {
+        // Ignore stale or unconfigured session on boot
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+
+      unsubscribe = await subscribeToSupabaseAuthChanges(async (event, session) => {
+        if (!active) return;
+        if (event === 'PASSWORD_RECOVERY') {
+          navigate('/auth/reset');
+          return;
+        }
+        if (event === 'SIGNED_OUT') {
+          setSessionToken(null);
+          setUser(null);
+          setUnreadNotifications(0);
+          return;
+        }
+        if (event === 'TOKEN_REFRESHED' && session?.access_token) {
+          try {
+            const synced = await syncSupabaseSessionWithServer(session.access_token);
+            if (active) {
+              setSessionToken(synced.token);
+              setUser(synced.user);
+            }
+          } catch {
+            // Keep existing session state
+          }
+        }
+      });
+    }
+
+    initAuth();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [navigate, refreshMe]);
+
+  const setSession = useCallback(
+    (token: string, nextUser: UserPublic) => {
+      setSessionToken(token);
+      setUser(nextUser);
+      refreshMe();
+    },
+    [refreshMe]
+  );
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const authResult = await signInWithEmail(email, password);
+      const accessToken = authResult.session?.access_token;
+      if (!accessToken) {
+        throw new Error('Could not establish a sign-in session. Please verify your email and try again.');
+      }
+      const synced = await syncSupabaseSessionWithServer(accessToken);
+      setSessionToken(synced.token);
+      setUser(synced.user);
+      await refreshMe();
+      return synced.user;
+    },
+    [refreshMe]
+  );
 
   const register = useCallback(
     async (payload: {
@@ -153,20 +250,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       lga?: string;
       city?: string;
       location?: string;
-    }) => {
-      const data = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify(payload),
+    }): Promise<RegisterResult> => {
+      const redirectTo = `${window.location.origin}/?route=/auth`;
+      const authResult = await signUpWithEmail({
+        email: payload.email,
+        password: payload.password,
+        fullName: payload.fullName,
+        phone: payload.phone,
+        state: payload.state,
+        lga: payload.lga,
+        city: payload.city,
+        emailRedirectTo: redirectTo,
       });
-      setSessionToken(data.token);
-      setUser(data.user);
-      refreshMe();
-      return data.user;
+
+      if (authResult.session?.access_token) {
+        const synced = await syncSupabaseSessionWithServer(authResult.session.access_token, {
+          fullName: payload.fullName,
+          phone: payload.phone,
+          state: payload.state,
+          lga: payload.lga,
+          city: payload.city,
+        });
+        setSessionToken(synced.token);
+        setUser(synced.user);
+        await refreshMe();
+        return { user: synced.user, requiresEmailConfirmation: false };
+      }
+
+      return { user: null, requiresEmailConfirmation: true };
     },
     [refreshMe]
   );
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const redirectTo = `${window.location.origin}/?route=/auth/reset`;
+    await sendSupabasePasswordReset(email, redirectTo);
+  }, []);
+
+  const updatePassword = useCallback(
+    async (newPassword: string) => {
+      await updateSupabasePassword(newPassword);
+      const session = await getSupabaseSession();
+      if (session?.access_token) {
+        const synced = await syncSupabaseSessionWithServer(session.access_token);
+        setSessionToken(synced.token);
+        setUser(synced.user);
+        await refreshMe();
+      }
+    },
+    [refreshMe]
+  );
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    const redirectTo = `${window.location.origin}/?route=/auth`;
+    await resendSupabaseConfirmation(email, redirectTo);
+  }, []);
+
   const logout = useCallback(async () => {
+    try {
+      await signOutFromSupabase();
+    } catch {
+      // Ignore Supabase sign-out network hiccups
+    }
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -189,6 +334,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         navigate,
         login,
         register,
+        requestPasswordReset,
+        updatePassword,
+        resendConfirmation,
         setSession,
         logout,
         refreshMe,

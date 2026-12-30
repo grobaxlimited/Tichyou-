@@ -195,11 +195,11 @@ export function getRouteSeo(path: string, params: URLSearchParams): SeoMetadata 
   }
 
   // Private, account, auth, exam-taking, tutor-portal, and admin routes should not be indexed
-  if (path === '/auth') {
+  if (path === '/auth' || path.startsWith('/auth/')) {
     return {
       title: 'Sign In or Create Account | Grobaax',
       description: 'Sign in to your Grobaax learner or tutor account.',
-      canonicalPath: '/auth',
+      canonicalPath: path,
       noIndex: true,
     };
   }

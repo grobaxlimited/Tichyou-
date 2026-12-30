@@ -175,6 +175,11 @@ export function ImageUploadField({
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState('');
   const [savedNote, setSavedNote] = useState('');
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [value]);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -200,6 +205,7 @@ export function ImageUploadField({
         body: JSON.stringify({ dataUrl }),
       });
       await onChange(res.url);
+      setImgFailed(false);
       setSavedNote('Photo uploaded and saved.');
     } catch (error: any) {
       setErr(error?.message || 'Upload failed. Please try again.');
@@ -215,6 +221,7 @@ export function ImageUploadField({
     setUploading(true);
     try {
       await onChange('');
+      setImgFailed(false);
     } catch (error: any) {
       setErr(error?.message || 'Could not remove photo.');
     } finally {
@@ -226,11 +233,12 @@ export function ImageUploadField({
     <div>
       <label className="block text-sm font-semibold text-[#172B4D] mb-1.5">{label}</label>
       <div className="flex items-center gap-3 flex-wrap">
-        {value ? (
+        {value && !imgFailed ? (
           <img
             src={value}
             alt={label}
             referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
             className="w-14 h-14 rounded-xl object-cover border border-[#E2E8F0] bg-[#F3F5F8]"
           />
         ) : (
@@ -267,6 +275,11 @@ export function ImageUploadField({
         </div>
       </div>
       {helper && <p className="text-xs text-[#64748B] mt-1">{helper}</p>}
+      {value && imgFailed && !err && (
+        <p className="text-xs text-[#B45309] mt-1">
+          Previous image file is no longer available. Please upload it again to save it permanently.
+        </p>
+      )}
       {savedNote && (
         <p className="text-xs text-[#0B47A1] mt-1 inline-flex items-center gap-1 font-medium">
           <CheckCircle2 className="w-3.5 h-3.5" /> {savedNote}

@@ -20,6 +20,7 @@ import {
 import { useApp } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Avatar, BrandLogo } from './ui/Primitives';
+import { PWAInstallButton } from './pwa/PWAInstallUI';
 
 export function Header() {
   const { user, route, navigate, logout, unreadNotifications } = useApp();
@@ -109,6 +110,7 @@ export function Header() {
 
           {/* Zone 3: Account Controls & Slide Menu Trigger */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PWAInstallButton variant="header" />
             {user ? (
               <>
                 <button
@@ -314,8 +316,9 @@ export function Header() {
               )}
             </nav>
 
-            {/* Appearance Toggle */}
-            <div className="pt-3 border-t border-[#E2E8F0]">
+            {/* Install App & Appearance Toggle */}
+            <div className="pt-3 border-t border-[#E2E8F0] space-y-2.5">
+              <PWAInstallButton variant="drawer" onAction={() => setDrawerOpen(false)} />
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -488,6 +491,7 @@ export function Footer() {
           <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
             Become a Tutor
           </button>
+          <PWAInstallButton variant="footer" />
         </div>
       </div>
       <div className="border-t border-[#EEF3FC] bg-[#F5F8FF]">

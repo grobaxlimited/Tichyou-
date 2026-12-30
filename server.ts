@@ -42,6 +42,12 @@ import {
   syncDatabaseToSupabase,
 } from './server/supabaseStore';
 import {
+  downloadImageFromSupabaseStorage,
+  ensureMediaBucket,
+  getSupabaseStorageStatus,
+  uploadImageToSupabaseStorage,
+} from './server/supabaseStorage';
+import {
   UPLOADS_DIR,
   ensureDirectories,
   generateCertificateNumber,
@@ -52,9 +58,11 @@ import {
   safeStringList,
   safeText,
   sanitizePhoneDigits,
+  saveImageBufferLocally,
   saveValidatedImageBase64,
   signSessionToken,
   timingSafeEqualStrings,
+  validateImageBase64,
   verifyPassword,
   verifySessionToken,
 } from './server/security';
@@ -413,25 +421,46 @@ function activateVerifiedPayment(
 }
 
 // ---------- FILE UPLOADS ----------
-app.post('/api/uploads/image', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/uploads/image', requireAuth, async (req: AuthedRequest, res: Response) => {
   const { dataUrl } = req.body || {};
-  const result = saveValidatedImageBase64(dataUrl);
-  if ('error' in result) {
-    res.status(400).json({ error: result.error });
+  const validated = validateImageBase64(dataUrl);
+  if ('error' in validated) {
+    res.status(400).json({ error: validated.error });
     return;
   }
-  res.json(result);
+
+  // Primary: persist permanently in Supabase Storage (survives server restarts & redeploys)
+  const cloud = await uploadImageToSupabaseStorage(
+    validated.filename,
+    validated.buffer,
+    validated.mime
+  );
+  if (cloud.ok) {
+    res.json({ url: cloud.url, filename: validated.filename, storage: 'supabase' });
+    return;
+  }
+
+  // Fallback: only save locally if Supabase secret key isn't available yet
+  if (!getSupabaseStorageStatus().configured) {
+    const local = saveImageBufferLocally(validated.filename, validated.buffer);
+    if ('error' in local) {
+      res.status(400).json({ error: local.error });
+      return;
+    }
+    res.json({ ...local, storage: 'local' });
+    return;
+  }
+
+  console.error('Supabase Storage upload failed:', cloud.error);
+  res.status(502).json({
+    error: `Could not store image permanently in Supabase Storage: ${cloud.error}`,
+  });
 });
 
-app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+app.get('/api/uploads/:filename', async (req: Request, res: Response) => {
   const filename = String(req.params.filename || '');
   if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
     res.status(400).json({ error: 'Invalid filename.' });
-    return;
-  }
-  const resolved = path.resolve(UPLOADS_DIR, filename);
-  if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
-    res.status(404).json({ error: 'File not found.' });
     return;
   }
   const ext = path.extname(filename).toLowerCase();
@@ -441,12 +470,32 @@ app.get('/api/uploads/:filename', (req: Request, res: Response) => {
     '.jpeg': 'image/jpeg',
     '.webp': 'image/webp',
   };
-  if (mimeMap[ext]) {
-    res.setHeader('Content-Type', mimeMap[ext]);
+  const resolved = path.resolve(UPLOADS_DIR, filename);
+  if (resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved)) {
+    if (mimeMap[ext]) {
+      res.setHeader('Content-Type', mimeMap[ext]);
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(resolved);
+    return;
   }
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.sendFile(resolved);
+
+  const cloudFile = await downloadImageFromSupabaseStorage(filename);
+  if (cloudFile) {
+    res.setHeader('Content-Type', mimeMap[ext] || cloudFile.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(cloudFile.buffer);
+    return;
+  }
+
+  res.status(404).json({ error: 'File not found.' });
+});
+
+app.get('/api/storage/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getSupabaseStorageStatus());
 });
 
 // ---------- SUPABASE CONFIG & CONNECTIVITY ROUTES ----------
@@ -1539,6 +1588,9 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
       const v = req.body[urlField];
       if (v === '' || isValidSafeImageUrl(v)) {
         profile[urlField] = v || undefined;
+        if (urlField === 'avatarUrl' && req.user) {
+          req.user.avatarUrl = v || undefined;
+        }
       } else {
         res.status(400).json({ error: `Invalid ${urlField}.` });
         return;
@@ -3348,6 +3400,12 @@ async function startServer() {
         console.log(`Supabase PostgreSQL persistence active (${schemaStatus.storageMode}).`);
         if (schemaStatus.hasServerKey) {
           await syncDatabaseToSupabase(db);
+          const bucket = await ensureMediaBucket();
+          if (bucket.ok) {
+            console.log('Supabase Storage bucket ready for permanent image uploads.');
+          } else if (bucket.error) {
+            console.warn('Supabase Storage bucket check:', bucket.error);
+          }
         }
       } else if (schemaStatus.configured) {
         console.log(

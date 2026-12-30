@@ -148,8 +148,9 @@ export function detectImageExtensionFromMagic(buf: Buffer): { ext: string; mime:
   return null;
 }
 
-export function saveValidatedImageBase64(dataUrl: string): { url: string; filename: string } | { error: string } {
-  ensureDirectories();
+export function validateImageBase64(
+  dataUrl: string
+): { filename: string; buffer: Buffer; mime: string } | { error: string } {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return { error: 'Please upload a valid PNG, JPEG, or WebP image.' };
   }
@@ -166,12 +167,26 @@ export function saveValidatedImageBase64(dataUrl: string): { url: string; filena
     return { error: 'Uploaded file does not match a valid PNG, JPEG, or WebP image.' };
   }
   const filename = `${crypto.randomUUID()}${detected.ext}`;
+  return { filename, buffer, mime: detected.mime };
+}
+
+export function saveImageBufferLocally(
+  filename: string,
+  buffer: Buffer
+): { url: string; filename: string } | { error: string } {
+  ensureDirectories();
   const resolved = path.resolve(UPLOADS_DIR, filename);
   if (!resolved.startsWith(UPLOADS_DIR + path.sep)) {
     return { error: 'Invalid upload path.' };
   }
   fs.writeFileSync(resolved, buffer);
   return { url: `/api/uploads/${filename}`, filename };
+}
+
+export function saveValidatedImageBase64(dataUrl: string): { url: string; filename: string } | { error: string } {
+  const validated = validateImageBase64(dataUrl);
+  if ('error' in validated) return validated;
+  return saveImageBufferLocally(validated.filename, validated.buffer);
 }
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {

@@ -237,6 +237,113 @@ export async function initializePaystackTransaction(
   }
 }
 
+export interface PaystackBankTransferDetails {
+  reference: string;
+  status: string;
+  displayText: string;
+  accountNumber: string;
+  accountName: string;
+  bankName: string;
+  accountExpiresAt: string;
+}
+
+/**
+ * Generates a temporary Paystack virtual bank account for direct Bank Transfer
+ * right on Grobaax without redirecting users to Paystack's website.
+ */
+export async function initializePaystackBankTransfer(params: {
+  email: string;
+  amountNgn: number;
+  reference: string;
+  expiresInMinutes?: number;
+  metadata: {
+    tutorUserId: string;
+    planId: string;
+    planName: string;
+  };
+}): Promise<{ ok: true; transfer: PaystackBankTransferDetails } | { ok: false; error: string }> {
+  const secret = getPaystackSecretKey();
+  if (!secret) {
+    return { ok: false, error: 'Paystack secret key is not configured on the server.' };
+  }
+
+  const amountKobo = Math.round(params.amountNgn * 100);
+  if (!Number.isInteger(amountKobo) || amountKobo <= 0) {
+    return { ok: false, error: 'Invalid subscription plan amount.' };
+  }
+
+  // Paystack enforces 15 minutes min, 8 hours max for temporary transfer accounts
+  const clampedMinutes = Math.max(15, Math.min(480, Math.round(params.expiresInMinutes || 30)));
+  const expiresAtIso = new Date(Date.now() + clampedMinutes * 60 * 1000).toISOString();
+
+  const endpoint = `${getPaystackBaseUrl()}/charge`;
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        email: params.email.trim().toLowerCase(),
+        amount: String(amountKobo),
+        currency: 'NGN',
+        reference: params.reference,
+        metadata: params.metadata,
+        bank_transfer: {
+          account_expires_at: expiresAtIso,
+        },
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    const data = (await response.json()) as {
+      status?: boolean;
+      message?: string;
+      data?: {
+        reference?: string;
+        status?: string;
+        display_text?: string;
+        account_number?: string;
+        account_name?: string;
+        bank?: { name?: string };
+        account_expires_at?: string;
+      };
+    };
+
+    const details = data?.data;
+    if (!response.ok || !data?.status || !details?.account_number || !details?.bank?.name) {
+      return {
+        ok: false,
+        error:
+          data?.message ||
+          'Direct bank transfer account could not be generated right now. You can use the Pay on Paystack option instead.',
+      };
+    }
+
+    return {
+      ok: true,
+      transfer: {
+        reference: String(details.reference || params.reference),
+        status: String(details.status || 'pending_bank_transfer'),
+        displayText: String(
+          details.display_text || 'Transfer the exact amount to the account below. Your payment will be detected automatically.'
+        ),
+        accountNumber: String(details.account_number),
+        accountName: String(details.account_name || 'Grobaax (Paystack)'),
+        bankName: String(details.bank.name),
+        accountExpiresAt: String(details.account_expires_at || expiresAtIso),
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to reach Paystack for bank transfer details. Please try again or pay on Paystack.',
+    };
+  }
+}
+
 /**
  * Verifies a Paystack transaction server-to-server against Paystack's API.
  */

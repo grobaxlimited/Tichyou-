@@ -1143,7 +1143,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           isRecommended: Boolean(p.is_recommended),
           createdAt: p.created_at,
           updatedAt: p.updated_at,
-        }))
+        })),
+        { updateIfNewer: true }
       );
     }
     if (profilesRes.data) {
@@ -1672,5 +1673,125 @@ export async function refreshPaymentByReferenceFromSupabase(
     return false;
   }
 }
+
+/**
+ * Refreshes subscription plans straight from Supabase so Admin edits immediately
+ * reflect on Tutor Billing dashboards, /api/meta, and Paystack checkout across all instances.
+ */
+export async function refreshSubscriptionPlansFromSupabase(db: DatabaseSchema): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
+
+  try {
+    const { data, error } = await adminClient
+      .from('subscription_plans')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error || !data || data.length === 0) return false;
+
+    const remotePlans: SubscriptionPlan[] = data.map((p) => ({
+      id: p.id,
+      name: p.name,
+      billingCycle: p.billing_cycle,
+      priceNgn: Number(p.price_ngn) || 0,
+      durationDays: Math.max(1, Number(p.duration_days) || 30),
+      maxTutorials:
+        typeof p.max_tutorials === 'number' && p.max_tutorials >= 1
+          ? p.max_tutorials
+          : p.id === 'plan_pro'
+            ? 10
+            : 5,
+      features: Array.isArray(p.features) ? p.features : [],
+      isActive: Boolean(p.is_active),
+      isRecommended: Boolean(p.is_recommended),
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+    }));
+
+    const byId = new Map<string, number>();
+    for (let i = 0; i < db.subscriptionPlans.length; i += 1) {
+      byId.set(db.subscriptionPlans[i].id, i);
+    }
+    let changed = false;
+    for (const remote of remotePlans) {
+      const idx = byId.get(remote.id);
+      if (idx === undefined) {
+        db.subscriptionPlans.push(remote);
+        byId.set(remote.id, db.subscriptionPlans.length - 1);
+        changed = true;
+      } else {
+        const local = db.subscriptionPlans[idx];
+        const remoteTs = getRecordTimestamp(remote);
+        const localTs = getRecordTimestamp(local);
+        if (remoteTs >= localTs) {
+          db.subscriptionPlans[idx] = remote;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persists a single subscription plan change straight to Supabase PostgreSQL
+ * before returning success to the admin dashboard.
+ */
+export async function upsertSubscriptionPlanToSupabase(
+  plan: SubscriptionPlan,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return { ok: true, skipped: true };
+
+  const row = toPlanRow(plan);
+  try {
+    const { error } = await client.from('subscription_plans').upsert(row, { onConflict: 'id' });
+    if (!error) return { ok: true };
+
+    if (error.code === 'PGRST204' || /max_tutorials/i.test(error.message || '')) {
+      const { max_tutorials: _ignored, ...stripped } = row;
+      const retry = await client.from('subscription_plans').upsert(stripped, { onConflict: 'id' });
+      if (!retry.error) return { ok: true };
+      return { ok: false, error: retry.error.message };
+    }
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save plan to database.' };
+  }
+}
+
+/**
+ * Persists a single payment record immediately to Supabase so cross-instance
+ * polling and webhooks on Vercel always find the pending transfer reference.
+ */
+export async function upsertPaymentToSupabase(
+  payment: PaymentRecord,
+  accessToken?: string
+): Promise<boolean> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return false;
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
+
+  try {
+    const { error } = await client
+      .from('payments')
+      .upsert(toPaymentRow(payment), { onConflict: 'id' });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+
 
 

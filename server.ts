@@ -38,13 +38,17 @@ import {
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
   refreshPaymentByReferenceFromSupabase,
+  refreshSubscriptionPlansFromSupabase,
   refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
+  upsertPaymentToSupabase,
+  upsertSubscriptionPlanToSupabase,
 } from './server/supabaseStore';
 import {
   checkPaymentRateLimit,
   getPaystackStatus,
+  initializePaystackBankTransfer,
   initializePaystackTransaction,
   isSandboxPaymentsAllowed,
   resolveSafeCallbackOrigin,
@@ -629,8 +633,10 @@ app.get('/api/payments/status', (_req, res) => {
   res.json(getPaystackStatus());
 });
 
-app.get('/api/meta', (_req, res) => {
+app.get('/api/meta', async (_req, res) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshSubscriptionPlansFromSupabase(db);
   const paystack = getPaystackStatus();
   res.json({
     settings: {
@@ -1367,8 +1373,10 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
 });
 
 // ---------- SUBSCRIPTIONS & PAYSTACK ----------
-app.get('/api/subscription-plans', (_req, res) => {
+app.get('/api/subscription-plans', async (_req, res) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshSubscriptionPlansFromSupabase(db);
   const paystack = getPaystackStatus();
   res.json({
     plans: db.subscriptionPlans.filter((p) => p.isActive),
@@ -1381,7 +1389,10 @@ app.get('/api/subscription-plans', (_req, res) => {
 app.get('/api/tutor/subscription', requireAuth, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  await refreshUserTutorStateFromSupabase(db, req.user!.id);
+  await Promise.all([
+    refreshSubscriptionPlansFromSupabase(db),
+    refreshUserTutorStateFromSupabase(db, req.user!.id),
+  ]);
   runSubscriptionLifecycleSweep();
   const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
   const activeSub = getActiveSubscription(req.user!.id);
@@ -1413,7 +1424,10 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
     return;
   }
 
-  await refreshUserTutorStateFromSupabase(db, user.id);
+  await Promise.all([
+    refreshSubscriptionPlansFromSupabase(db),
+    refreshUserTutorStateFromSupabase(db, user.id),
+  ]);
   const profile = db.tutorProfiles.find((p) => p.userId === user.id);
   if (!profile || profile.status !== 'approved') {
     res.status(403).json({
@@ -1465,6 +1479,7 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
       createdAt: new Date().toISOString(),
     };
     db.payments.unshift(payment);
+    await upsertPaymentToSupabase(payment, req.supabaseAccessToken);
     saveDb();
 
     res.json({
@@ -1474,6 +1489,7 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
       authorizationUrl: init.authorizationUrl,
       amountNgn: plan.priceNgn,
       planName: plan.name,
+      durationDays: plan.durationDays,
     });
     return;
   }
@@ -1512,12 +1528,96 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
   });
 });
 
+app.post('/api/subscriptions/bank-transfer', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const db = getDb();
+  const user = req.user!;
+
+  if (!checkPaymentRateLimit(`bt:${user.id}`, 10, 10 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many transfer account requests. Please wait a few minutes and try again.' });
+    return;
+  }
+
+  await Promise.all([
+    refreshSubscriptionPlansFromSupabase(db),
+    refreshUserTutorStateFromSupabase(db, user.id),
+  ]);
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
+  if (!profile || profile.status !== 'approved') {
+    res.status(403).json({
+      error: 'Your tutor application must be approved by an administrator before subscribing.',
+    });
+    return;
+  }
+
+  const planId = safeText(req.body?.planId, 80);
+  const plan = db.subscriptionPlans.find((p) => p.id === planId && p.isActive);
+  if (!plan || !Number.isFinite(plan.priceNgn) || plan.priceNgn <= 0) {
+    res.status(404).json({ error: 'Selected subscription plan not found.' });
+    return;
+  }
+
+  const paystack = getPaystackStatus();
+  if (!paystack.configured) {
+    res.status(503).json({
+      error: 'Direct bank transfer requires live Paystack configuration on the server.',
+    });
+    return;
+  }
+
+  const reference = `TCH-${Date.now()}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+  const init = await initializePaystackBankTransfer({
+    email: user.email,
+    amountNgn: plan.priceNgn,
+    reference,
+    expiresInMinutes: 30,
+    metadata: {
+      tutorUserId: user.id,
+      planId: plan.id,
+      planName: plan.name,
+    },
+  });
+
+  if (!init.ok) {
+    res.status(502).json({ error: init.error });
+    return;
+  }
+
+  const payment: PaymentRecord = {
+    id: generateId('pay'),
+    reference: init.transfer.reference,
+    tutorUserId: user.id,
+    planId: plan.id,
+    planName: plan.name,
+    amountNgn: plan.priceNgn,
+    currency: 'NGN',
+    gateway: 'paystack',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  db.payments.unshift(payment);
+  await upsertPaymentToSupabase(payment, req.supabaseAccessToken);
+  saveDb();
+
+  res.json({
+    mode: 'paystack_transfer',
+    paystackMode: paystack.mode,
+    planId: plan.id,
+    planName: plan.name,
+    amountNgn: plan.priceNgn,
+    durationDays: plan.durationDays,
+    reference: payment.reference,
+    transfer: init.transfer,
+  });
+});
+
 app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
 
-  if (!checkPaymentRateLimit(`verify:${user.id}`, 20, 10 * 60 * 1000)) {
+  // Generous limit to support automatic background polling while awaiting bank transfer confirmation
+  if (!checkPaymentRateLimit(`verify:${user.id}`, 120, 10 * 60 * 1000)) {
     res.status(429).json({ error: 'Too many verification attempts. Please wait a moment and try again.' });
     return;
   }
@@ -3077,19 +3177,27 @@ app.get('/api/admin/payments', requireAdmin, (_req, res) => {
   res.json({ payments });
 });
 
-app.get('/api/admin/plans', requireAdmin, (_req, res) => {
+app.get('/api/admin/plans', requireAdmin, async (_req, res) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshSubscriptionPlansFromSupabase(db);
   res.json({ plans: db.subscriptionPlans });
 });
 
-app.post('/api/admin/plans', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/plans', requireAdmin, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
   const name = safeText(req.body?.name, 80);
   const billingCycle = (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)
     ? req.body.billingCycle
     : 'monthly') as BillingCycle;
-  const priceNgn = Math.max(100, Number(req.body?.priceNgn) || 2000);
-  const durationDays = Math.max(1, Number(req.body?.durationDays) || 30);
+  const parsedPrice = Number(req.body?.priceNgn);
+  if (!Number.isFinite(parsedPrice) || parsedPrice < 100) {
+    res.status(400).json({ error: 'Please enter a valid price of at least ₦100.' });
+    return;
+  }
+  const priceNgn = Math.round(parsedPrice);
+  const durationDays = Math.max(1, Math.round(Number(req.body?.durationDays) || 30));
   const maxTutorials = Math.max(1, Math.min(1000, Math.round(Number(req.body?.maxTutorials) || 5)));
   const features = safeStringList(req.body?.features, 10, 120);
   const isActive = req.body?.isActive !== false;
@@ -3114,29 +3222,67 @@ app.post('/api/admin/plans', requireAdmin, (req: AuthedRequest, res: Response) =
     updatedAt: nowIso,
   };
   db.subscriptionPlans.push(plan);
+  const cloudSave = await upsertSubscriptionPlanToSupabase(plan, req.supabaseAccessToken);
+  if (!cloudSave.ok) {
+    db.subscriptionPlans = db.subscriptionPlans.filter((p) => p.id !== plan.id);
+    res.status(502).json({ error: `Could not save plan to database: ${cloudSave.error}` });
+    return;
+  }
   addAuditLog(req.user!, 'PLAN_CREATED', 'subscriptionPlan', plan.id, `Created plan ${name} (₦${priceNgn}, ${maxTutorials} tutorials / ${durationDays} days).`);
   saveDb();
   res.status(201).json({ plan });
 });
 
-app.put('/api/admin/plans/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.put('/api/admin/plans/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshSubscriptionPlansFromSupabase(db);
   const plan = db.subscriptionPlans.find((p) => p.id === req.params.id);
   if (!plan) {
     res.status(404).json({ error: 'Plan not found.' });
     return;
   }
+  const prevSnapshot = { ...plan, features: [...plan.features] };
   if (typeof req.body?.name === 'string' && req.body.name.trim()) plan.name = safeText(req.body.name, 80);
   if (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)) plan.billingCycle = req.body.billingCycle;
-  if (req.body?.priceNgn !== undefined) plan.priceNgn = Math.max(100, Number(req.body.priceNgn) || plan.priceNgn);
-  if (req.body?.durationDays !== undefined) plan.durationDays = Math.max(1, Number(req.body.durationDays) || plan.durationDays);
-  if (req.body?.maxTutorials !== undefined) {
-    plan.maxTutorials = Math.max(1, Math.min(1000, Math.round(Number(req.body.maxTutorials) || plan.maxTutorials || 5)));
+  if (req.body?.priceNgn !== undefined) {
+    const parsedPrice = Number(req.body.priceNgn);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 100) {
+      res.status(400).json({ error: 'Please enter a valid price of at least ₦100.' });
+      return;
+    }
+    plan.priceNgn = Math.round(parsedPrice);
   }
-  if (req.body?.features !== undefined) plan.features = safeStringList(req.body.features, 10, 120);
+  if (req.body?.durationDays !== undefined) {
+    const parsedDuration = Number(req.body.durationDays);
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 1) {
+      res.status(400).json({ error: 'Duration must be at least 1 day.' });
+      return;
+    }
+    plan.durationDays = Math.round(parsedDuration);
+  }
+  if (req.body?.maxTutorials !== undefined) {
+    const parsedMax = Number(req.body.maxTutorials);
+    if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > 1000) {
+      res.status(400).json({ error: 'Tutorial limit must be between 1 and 1000.' });
+      return;
+    }
+    plan.maxTutorials = Math.round(parsedMax);
+  }
+  if (req.body?.features !== undefined) {
+    plan.features = safeStringList(req.body.features, 10, 120);
+  }
   if (req.body?.isActive !== undefined) plan.isActive = Boolean(req.body.isActive);
   if (req.body?.isRecommended !== undefined) plan.isRecommended = Boolean(req.body.isRecommended);
   plan.updatedAt = new Date().toISOString();
+
+  const cloudSave = await upsertSubscriptionPlanToSupabase(plan, req.supabaseAccessToken);
+  if (!cloudSave.ok) {
+    Object.assign(plan, prevSnapshot);
+    res.status(502).json({ error: `Could not save plan update to database: ${cloudSave.error}` });
+    return;
+  }
+
   addAuditLog(req.user!, 'PLAN_UPDATED', 'subscriptionPlan', plan.id, `Updated plan ${plan.name} (₦${plan.priceNgn}, ${plan.maxTutorials || 5} tutorials / ${plan.durationDays} days).`);
   saveDb();
   res.json({ plan });

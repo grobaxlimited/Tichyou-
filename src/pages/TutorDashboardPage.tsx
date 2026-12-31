@@ -2,14 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
+  Building2,
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
+  Copy,
   CreditCard,
   Download,
   Edit3,
+  ExternalLink,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Plus,
+  RefreshCw,
   Settings,
   Trash2,
   User,
@@ -132,17 +139,39 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     tutorialTitle?: string;
   }>({ open: false, mode: 'manual' });
 
-  // Subscription Checkout Modal (for Sandbox or Paystack redirect)
+  // Subscription Checkout Modal (Direct Bank Transfer + Pay on Paystack + local Sandbox)
   const [checkoutInfo, setCheckoutInfo] = useState<{
-    mode: 'paystack' | 'sandbox';
-    reference: string;
+    planId: string;
     planName: string;
     amountNgn: number;
     durationDays?: number;
+    activeMethod: 'transfer' | 'hosted' | 'sandbox';
+    reference: string;
+    transferReference?: string;
+    transfer?: {
+      reference: string;
+      status: string;
+      displayText: string;
+      accountNumber: string;
+      accountName: string;
+      bankName: string;
+      accountExpiresAt: string;
+    };
+    transferError?: string;
+    transferLoading?: boolean;
+    hostedReference?: string;
     authorizationUrl?: string;
+    hostedError?: string;
+    hostedLoading?: boolean;
     message?: string;
   } | null>(null);
   const [processingSub, setProcessingSub] = useState(false);
+  const [copiedField, setCopiedField] = useState<'account' | 'amount' | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [checkingTransfer, setCheckingTransfer] = useState(false);
+  const checkoutSessionRef = React.useRef(0);
+  const pollingBusyRef = React.useRef(false);
+  const completedRefRef = React.useRef<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -200,6 +229,26 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Always pull fresh admin-edited plan pricing & limits when opening Subscription & Billing
+  useEffect(() => {
+    if (!user || tab !== 'subscription') return;
+    apiRequest<{
+      plans: SubscriptionPlan[];
+      payments: PaymentRecord[];
+      paystackConfigured: boolean;
+      sandboxAllowed?: boolean;
+      activeSubscription: SubscriptionRecord | null;
+    }>('/api/tutor/subscription')
+      .then((subRes) => {
+        setPlans(subRes.plans);
+        setPayments(subRes.payments);
+        setPaystackConfigured(subRes.paystackConfigured);
+        setSandboxAllowed(Boolean(subRes.sandboxAllowed));
+        setActiveSub(subRes.activeSubscription);
+      })
+      .catch(() => {});
+  }, [user, tab]);
 
   // Verify Paystack redirect callback if reference or trxref is in URL
   useEffect(() => {
@@ -499,14 +548,197 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     }
   };
 
+  const closeCheckoutModal = useCallback(() => {
+    checkoutSessionRef.current += 1;
+    pollingBusyRef.current = false;
+    setCheckoutInfo(null);
+    setCopiedField(null);
+    setRemainingSeconds(null);
+    setCheckingTransfer(false);
+  }, []);
+
+  const finishVerifiedPayment = useCallback(
+    async (reference: string, reactivatedCount?: number) => {
+      if (completedRefRef.current === reference) return;
+      completedRefRef.current = reference;
+      closeCheckoutModal();
+      toast(
+        `Subscription activated!${reactivatedCount && reactivatedCount > 0 ? ` ${reactivatedCount} tutorial(s) reactivated automatically.` : ''}`,
+        'success'
+      );
+      await refreshMe();
+      await loadAll();
+    },
+    [closeCheckoutModal, toast, refreshMe, loadAll]
+  );
+
+  const requestBankTransferAccount = useCallback(async (planId: string, sessionId: number) => {
+    setCheckoutInfo((prev) =>
+      prev && prev.planId === planId
+        ? { ...prev, activeMethod: 'transfer', transferLoading: true, transferError: undefined }
+        : prev
+    );
+    try {
+      const res = await apiRequest<{
+        mode: 'paystack_transfer';
+        planId: string;
+        planName: string;
+        amountNgn: number;
+        durationDays?: number;
+        reference: string;
+        transfer: {
+          reference: string;
+          status: string;
+          displayText: string;
+          accountNumber: string;
+          accountName: string;
+          bankName: string;
+          accountExpiresAt: string;
+        };
+      }>('/api/subscriptions/bank-transfer', {
+        method: 'POST',
+        body: JSON.stringify({ planId }),
+      });
+      if (checkoutSessionRef.current !== sessionId) return;
+      setCheckoutInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              planName: res.planName,
+              amountNgn: res.amountNgn,
+              durationDays: res.durationDays,
+              reference: res.reference,
+              transferReference: res.reference,
+              transfer: res.transfer,
+              transferLoading: false,
+              transferError: undefined,
+            }
+          : prev
+      );
+    } catch (err: any) {
+      if (checkoutSessionRef.current !== sessionId) return;
+      setCheckoutInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              transferLoading: false,
+              transfer: undefined,
+              transferError:
+                err?.message ||
+                'Direct bank transfer account could not be generated right now. You can use the Pay on Paystack option instead.',
+            }
+          : prev
+      );
+    }
+  }, []);
+
+  const handleLoadHostedPaystack = useCallback(
+    async (planId: string) => {
+      const sessionId = checkoutSessionRef.current;
+      const alreadyLoaded =
+        checkoutInfo && checkoutInfo.planId === planId && Boolean(checkoutInfo.authorizationUrl);
+
+      setCheckoutInfo((prev) =>
+        prev && prev.planId === planId
+          ? {
+              ...prev,
+              activeMethod: 'hosted',
+              reference: prev.hostedReference || prev.reference,
+              hostedLoading: !alreadyLoaded,
+              hostedError: undefined,
+            }
+          : prev
+      );
+      if (alreadyLoaded) return;
+
+      try {
+        const res = await apiRequest<{
+          mode: 'paystack' | 'sandbox';
+          reference: string;
+          planName: string;
+          amountNgn: number;
+          durationDays?: number;
+          authorizationUrl?: string;
+          message?: string;
+        }>('/api/subscriptions/initialize', {
+          method: 'POST',
+          body: JSON.stringify({ planId }),
+        });
+        if (checkoutSessionRef.current !== sessionId) return;
+        setCheckoutInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                planName: res.planName,
+                amountNgn: res.amountNgn,
+                durationDays: res.durationDays,
+                reference: res.reference,
+                hostedReference: res.reference,
+                authorizationUrl: res.authorizationUrl,
+                hostedLoading: false,
+                hostedError: undefined,
+                message: res.message,
+              }
+            : prev
+        );
+      } catch (err: any) {
+        if (checkoutSessionRef.current !== sessionId) return;
+        setCheckoutInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                hostedLoading: false,
+                hostedError: err?.message || 'Could not initialize Paystack checkout page.',
+              }
+            : prev
+        );
+      }
+    },
+    [checkoutInfo]
+  );
+
   const handleSelectPlan = async (planId: string) => {
+    const selectedPlan = plans.find((p) => p.id === planId);
+    if (!selectedPlan) return;
+
+    const sessionId = checkoutSessionRef.current + 1;
+    checkoutSessionRef.current = sessionId;
+    completedRefRef.current = null;
+    setCopiedField(null);
+    setRemainingSeconds(null);
+
+    if (paystackConfigured) {
+      setCheckoutInfo({
+        planId: selectedPlan.id,
+        planName: selectedPlan.name,
+        amountNgn: selectedPlan.priceNgn,
+        durationDays: selectedPlan.durationDays,
+        activeMethod: 'transfer',
+        reference: '',
+        transferLoading: true,
+      });
+      await requestBankTransferAccount(selectedPlan.id, sessionId);
+      return;
+    }
+
     setProcessingSub(true);
     try {
       const res = await apiRequest('/api/subscriptions/initialize', {
         method: 'POST',
         body: JSON.stringify({ planId }),
       });
-      setCheckoutInfo(res);
+      if (checkoutSessionRef.current !== sessionId) return;
+      setCheckoutInfo({
+        planId: selectedPlan.id,
+        planName: res.planName || selectedPlan.name,
+        amountNgn: res.amountNgn || selectedPlan.priceNgn,
+        durationDays: res.durationDays || selectedPlan.durationDays,
+        activeMethod: res.mode === 'sandbox' ? 'sandbox' : 'hosted',
+        reference: res.reference,
+        hostedReference: res.reference,
+        authorizationUrl: res.authorizationUrl,
+        message: res.message,
+      });
     } catch (err: any) {
       toast(err?.message || 'Could not start subscription checkout.', 'error');
     } finally {
@@ -514,25 +746,115 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     }
   };
 
+  const handleCopyValue = async (field: 'account' | 'amount', value: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = value;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedField(field);
+      toast(field === 'account' ? 'Account number copied!' : 'Exact amount copied!', 'success');
+      window.setTimeout(() => {
+        setCopiedField((curr) => (curr === field ? null : curr));
+      }, 2000);
+    } catch {
+      toast('Could not copy automatically. Please highlight and copy it.', 'info');
+    }
+  };
+
   const handleVerifyPayment = async (reference: string) => {
+    if (!reference) return;
     setProcessingSub(true);
     try {
-      const res = await apiRequest('/api/subscriptions/verify', {
+      const res = await apiRequest<{ reactivatedCount?: number }>('/api/subscriptions/verify', {
         method: 'POST',
         body: JSON.stringify({ reference }),
       });
-      setCheckoutInfo(null);
-      toast(
-        `Subscription activated!${res.reactivatedCount > 0 ? ` ${res.reactivatedCount} tutorial(s) reactivated automatically.` : ''}`,
-        'success'
-      );
-      await refreshMe();
-      await loadAll();
+      await finishVerifiedPayment(reference, res.reactivatedCount);
     } catch (err: any) {
-      toast(err?.message || 'Payment verification failed.', 'error');
+      toast(
+        err?.message || 'Payment has not been confirmed yet. If you just transferred, please give it a few seconds.',
+        'error'
+      );
     } finally {
       setProcessingSub(false);
     }
+  };
+
+  // Live countdown timer for temporary Paystack bank transfer account
+  useEffect(() => {
+    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
+    if (!expiresAt) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const ms = new Date(expiresAt).getTime() - Date.now();
+      setRemainingSeconds(Math.max(0, Math.floor(ms / 1000)));
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [checkoutInfo?.activeMethod, checkoutInfo?.transfer?.accountExpiresAt]);
+
+  // Automatic background polling to detect incoming bank transfers without redirecting to Paystack
+  useEffect(() => {
+    const transferRef = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.reference : undefined;
+    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
+    if (!transferRef || !expiresAt) return;
+    if (new Date(expiresAt).getTime() <= Date.now()) return;
+
+    const sessionId = checkoutSessionRef.current;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      if (cancelled || pollingBusyRef.current || checkoutSessionRef.current !== sessionId) return;
+      if (completedRefRef.current === transferRef) return;
+      if (new Date(expiresAt).getTime() <= Date.now()) return;
+
+      pollingBusyRef.current = true;
+      setCheckingTransfer(true);
+      try {
+        const res = await apiRequest<{ reactivatedCount?: number }>('/api/subscriptions/verify', {
+          method: 'POST',
+          body: JSON.stringify({ reference: transferRef }),
+        });
+        if (!cancelled && checkoutSessionRef.current === sessionId) {
+          await finishVerifiedPayment(transferRef, res.reactivatedCount);
+        }
+      } catch {
+        // Payment not settled yet; stay quiet and keep checking on the next interval
+      } finally {
+        pollingBusyRef.current = false;
+        if (!cancelled) setCheckingTransfer(false);
+      }
+    };
+
+    const interval = window.setInterval(pollOnce, 6000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [
+    checkoutInfo?.activeMethod,
+    checkoutInfo?.transfer?.reference,
+    checkoutInfo?.transfer?.accountExpiresAt,
+    finishVerifiedPayment,
+  ]);
+
+  const formatCountdown = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
   const incomingRequests = connections.filter((c) => c.status === 'pending' && c.initiatedBy === 'learner');
@@ -1630,23 +1952,102 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         </main>
       </div>
 
-      {/* Checkout Verification Modal */}
+      {/* Subscription Checkout Modal: Direct Bank Transfer + Pay on Paystack + local Sandbox */}
       <Modal
         open={Boolean(checkoutInfo)}
-        title={checkoutInfo?.mode === 'sandbox' ? 'Complete Sandbox Checkout' : 'Continue to Paystack'}
-        onClose={() => setCheckoutInfo(null)}
+        title={
+          checkoutInfo?.activeMethod === 'sandbox'
+            ? 'Complete Sandbox Checkout'
+            : checkoutInfo?.activeMethod === 'hosted'
+            ? 'Pay on Paystack'
+            : 'Complete Payment by Transfer'
+        }
+        onClose={closeCheckoutModal}
       >
         {checkoutInfo && (
           <div className="space-y-4">
-            <div className="rounded-xl bg-[#F1F6FF] border border-[#D8E6FF] p-4">
-              <p className="text-sm font-bold text-[#172B4D]">{checkoutInfo.planName} Plan</p>
-              <p className="text-2xl font-extrabold font-mono text-[#1769E8] tabular-nums mt-0.5">
-                {formatNaira(checkoutInfo.amountNgn)}
-              </p>
-              <p className="text-xs font-mono text-[#5A6B85] mt-1">Ref: {checkoutInfo.reference}</p>
+            <div className="rounded-xl bg-[#F1F6FF] border border-[#D8E6FF] p-4 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[#172B4D]">{checkoutInfo.planName} Plan</p>
+                <p className="text-2xl font-extrabold font-mono text-[#1769E8] tabular-nums mt-0.5">
+                  {formatNaira(checkoutInfo.amountNgn)}
+                </p>
+                {checkoutInfo.reference && (
+                  <p className="text-[11px] font-mono text-[#5A6B85] mt-1 break-all">
+                    Ref: {checkoutInfo.reference}
+                  </p>
+                )}
+              </div>
+              {checkoutInfo.activeMethod === 'transfer' &&
+                checkoutInfo.transfer &&
+                remainingSeconds !== null && (
+                  <div
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums ${
+                      remainingSeconds <= 0
+                        ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                        : remainingSeconds <= 180
+                        ? 'bg-[#FFFBEB] text-[#B45309]'
+                        : 'bg-white text-[#0B47A1] border border-[#D8E6FF]'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{remainingSeconds <= 0 ? 'Expired' : formatCountdown(remainingSeconds)}</span>
+                  </div>
+                )}
             </div>
 
-            {checkoutInfo.mode === 'sandbox' ? (
+            {checkoutInfo.activeMethod !== 'sandbox' && (
+              <div
+                className="grid grid-cols-2 gap-1 rounded-xl bg-[#F3F5F8] p-1"
+                role="tablist"
+                aria-label="Payment method"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={checkoutInfo.activeMethod === 'transfer'}
+                  onClick={() => {
+                    if (checkoutInfo.activeMethod === 'transfer') return;
+                    setCheckoutInfo((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            activeMethod: 'transfer',
+                            reference: prev.transferReference || prev.reference,
+                          }
+                        : prev
+                    );
+                    if (!checkoutInfo.transfer && !checkoutInfo.transferLoading) {
+                      requestBankTransferAccount(checkoutInfo.planId, checkoutSessionRef.current);
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    checkoutInfo.activeMethod === 'transfer'
+                      ? 'bg-white text-[#1769E8] shadow-xs'
+                      : 'text-[#4A5A73] hover:text-[#172B4D]'
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Bank Transfer</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={checkoutInfo.activeMethod === 'hosted'}
+                  onClick={() => handleLoadHostedPaystack(checkoutInfo.planId)}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    checkoutInfo.activeMethod === 'hosted'
+                      ? 'bg-white text-[#1769E8] shadow-xs'
+                      : 'text-[#4A5A73] hover:text-[#172B4D]'
+                  }`}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Pay on Paystack</span>
+                </button>
+              </div>
+            )}
+
+            {checkoutInfo.activeMethod === 'sandbox' && (
               <>
                 <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-xl p-3">
                   Demo Sandbox Mode — No real money is charged. Confirming verifies the pending server payment reference and activates your subscription immediately.
@@ -1654,7 +2055,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setCheckoutInfo(null)}
+                    onClick={closeCheckoutModal}
                     className="px-4 py-2.5 rounded-xl text-sm font-semibold text-[#4A5A73] hover:bg-[#F3F5F8] cursor-pointer"
                   >
                     Cancel
@@ -1669,29 +2070,210 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   </button>
                 </div>
               </>
-            ) : (
+            )}
+
+            {checkoutInfo.activeMethod === 'transfer' && (
               <div className="space-y-3">
-                <p className="text-sm text-[#4A5A73]">
-                  Proceed to Paystack to complete payment securely. Your subscription activates automatically once verified by our backend.
-                </p>
-                {checkoutInfo.authorizationUrl &&
-                  /^https:\/\/([a-z0-9-]+\.)*paystack\.(com|co)\//i.test(checkoutInfo.authorizationUrl) && (
-                    <a
-                      href={checkoutInfo.authorizationUrl}
-                      rel="noopener noreferrer"
-                      className="block w-full text-center px-5 py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1]"
+                {checkoutInfo.transferLoading ? (
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-8 px-4 flex flex-col items-center justify-center gap-2.5 text-center">
+                    <Loader2 className="w-6 h-6 text-[#1769E8] animate-spin" />
+                    <p className="text-sm font-semibold text-[#172B4D]">Generating your transfer account...</p>
+                    <p className="text-xs text-[#5A6B85]">
+                      Paystack is creating a temporary bank account for this payment.
+                    </p>
+                  </div>
+                ) : checkoutInfo.transfer ? (
+                  <>
+                    {remainingSeconds !== null && remainingSeconds <= 0 ? (
+                      <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 space-y-3 text-center">
+                        <p className="text-sm font-semibold text-[#991B1B]">
+                          This temporary transfer account has expired.
+                        </p>
+                        <p className="text-xs text-[#7F1D1D]">
+                          If you already sent the transfer, click Check Now below. Otherwise, generate a fresh account.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => requestBankTransferAccount(checkoutInfo.planId, checkoutSessionRef.current)}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-bold hover:bg-[#0B47A1] cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Generate New Account</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[#DCE6F5] bg-white divide-y divide-[#EEF2F7]">
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                          <span className="text-xs font-medium text-[#5A6B85]">Bank Name</span>
+                          <span className="text-sm font-bold text-[#172B4D] text-right">
+                            {checkoutInfo.transfer.bankName}
+                          </span>
+                        </div>
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="block text-xs font-medium text-[#5A6B85]">Account Number</span>
+                            <span className="block text-xl font-extrabold font-mono tracking-wide text-[#1769E8] tabular-nums mt-0.5">
+                              {checkoutInfo.transfer.accountNumber}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyValue('account', checkoutInfo.transfer!.accountNumber)}
+                            className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#F1F6FF] hover:bg-[#DCEAFE] text-[#0B47A1] px-3 py-2 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {copiedField === 'account' ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                          <span className="text-xs font-medium text-[#5A6B85]">Account Name</span>
+                          <span className="text-sm font-semibold text-[#172B4D] text-right">
+                            {checkoutInfo.transfer.accountName}
+                          </span>
+                        </div>
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                          <div>
+                            <span className="block text-xs font-medium text-[#5A6B85]">Exact Amount</span>
+                            <span className="block text-base font-extrabold font-mono text-[#172B4D] tabular-nums mt-0.5">
+                              {formatNaira(checkoutInfo.amountNgn)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyValue('amount', String(Math.round(checkoutInfo.amountNgn)))}
+                            className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#F3F5F8] hover:bg-[#E2E8F0] text-[#172B4D] px-3 py-2 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {copiedField === 'amount' ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl bg-[#F5F8FF] border border-[#DCE6F5] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-[#0B47A1]">
+                      <span
+                        className={`w-2 h-2 rounded-full bg-[#1769E8] shrink-0 ${
+                          remainingSeconds !== null && remainingSeconds > 0 ? 'animate-pulse' : 'opacity-40'
+                        }`}
+                      />
+                      <span>
+                        {checkingTransfer
+                          ? 'Checking for your transfer now...'
+                          : 'Waiting for your transfer — your subscription activates automatically once received.'}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={processingSub}
+                      onClick={() => handleVerifyPayment(checkoutInfo.transfer!.reference)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1] disabled:opacity-60 cursor-pointer"
                     >
-                      Pay {formatNaira(checkoutInfo.amountNgn)} on Paystack
-                    </a>
-                  )}
-                <button
-                  type="button"
-                  disabled={processingSub}
-                  onClick={() => handleVerifyPayment(checkoutInfo.reference)}
-                  className="w-full px-5 py-2.5 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-sm font-semibold cursor-pointer"
-                >
-                  I Have Paid — Verify Now
-                </button>
+                      {processingSub && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>{processingSub ? 'Checking Payment...' : 'I Have Transferred — Check Now'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleLoadHostedPaystack(checkoutInfo.planId)}
+                      className="w-full px-5 py-2.5 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-xs font-bold hover:bg-[#DCEAFE] cursor-pointer"
+                    >
+                      Prefer Card or USSD? Pay on Paystack Website
+                    </button>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-3">
+                    <p className="text-xs text-[#92400E] leading-relaxed">
+                      {checkoutInfo.transferError ||
+                        'Direct bank transfer is temporarily unavailable. You can complete your payment on Paystack instead.'}
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => requestBankTransferAccount(checkoutInfo.planId, checkoutSessionRef.current)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-[#FCD34D] text-[#92400E] text-xs font-bold hover:bg-[#FEF3C7] cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Retry Transfer Account</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadHostedPaystack(checkoutInfo.planId)}
+                        className="flex-1 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-bold hover:bg-[#0B47A1] cursor-pointer"
+                      >
+                        Pay on Paystack Website
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {checkoutInfo.activeMethod === 'hosted' && (
+              <div className="space-y-3">
+                {checkoutInfo.hostedLoading ? (
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-8 px-4 flex flex-col items-center justify-center gap-2.5 text-center">
+                    <Loader2 className="w-6 h-6 text-[#1769E8] animate-spin" />
+                    <p className="text-sm font-semibold text-[#172B4D]">Preparing Paystack checkout...</p>
+                  </div>
+                ) : checkoutInfo.hostedError ? (
+                  <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 space-y-3">
+                    <p className="text-xs text-[#991B1B]">{checkoutInfo.hostedError}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadHostedPaystack(checkoutInfo.planId)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-bold hover:bg-[#0B47A1] cursor-pointer"
+                    >
+                      Try Again
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-sm text-[#4A5A73]">
+                      Proceed to Paystack to pay by card, transfer, USSD, or bank app. Your subscription activates automatically once verified.
+                    </p>
+                    {checkoutInfo.authorizationUrl &&
+                      /^https:\/\/([a-z0-9-]+\.)*paystack\.(com|co)\//i.test(checkoutInfo.authorizationUrl) && (
+                        <a
+                          href={checkoutInfo.authorizationUrl}
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 w-full text-center px-5 py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1]"
+                        >
+                          <span>Pay {formatNaira(checkoutInfo.amountNgn)} on Paystack</span>
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      )}
+                    {checkoutInfo.hostedReference && (
+                      <button
+                        type="button"
+                        disabled={processingSub}
+                        onClick={() => handleVerifyPayment(checkoutInfo.hostedReference!)}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] disabled:opacity-60 cursor-pointer"
+                      >
+                        {processingSub && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>{processingSub ? 'Verifying...' : 'I Have Paid — Verify Now'}</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>

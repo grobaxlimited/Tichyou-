@@ -733,6 +733,7 @@ export function restoreOrphanedApprovedTutorProfiles(): number {
 export function ensureStarterAndProPlans(): void {
   const db = getDb();
   const nowIso = new Date().toISOString();
+  const seedIso = '2025-01-01T00:00:00.000Z';
   let dirty = false;
 
   const hasStarter = db.subscriptionPlans.some((p) => p.id === 'plan_starter');
@@ -752,8 +753,8 @@ export function ensureStarterAndProPlans(): void {
       ],
       isActive: true,
       isRecommended: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      createdAt: seedIso,
+      updatedAt: seedIso,
     });
     dirty = true;
   }
@@ -776,8 +777,8 @@ export function ensureStarterAndProPlans(): void {
       ],
       isActive: true,
       isRecommended: true,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      createdAt: seedIso,
+      updatedAt: seedIso,
     });
     dirty = true;
   }

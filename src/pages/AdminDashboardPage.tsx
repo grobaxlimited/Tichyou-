@@ -96,6 +96,7 @@ export function AdminDashboardPage() {
     isActive: true,
     isRecommended: false,
   });
+  const [savingPlan, setSavingPlan] = useState(false);
 
   const [manualSubTutor, setManualSubTutor] = useState<{ userId: string; name: string } | null>(null);
   const [manualSubPlanId, setManualSubPlanId] = useState('');
@@ -232,26 +233,57 @@ export function AdminDashboardPage() {
 
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    const priceNgn = Math.round(Number(planForm.priceNgn));
+    const durationDays = Math.round(Number(planForm.durationDays));
+    const maxTutorials = Math.round(Number(planForm.maxTutorials));
+    if (!planForm.name.trim()) {
+      toast('Plan name is required.', 'error');
+      return;
+    }
+    if (!Number.isFinite(priceNgn) || priceNgn < 100) {
+      toast('Please enter a valid price of at least ₦100.', 'error');
+      return;
+    }
+    if (!Number.isFinite(durationDays) || durationDays < 1) {
+      toast('Duration must be at least 1 day.', 'error');
+      return;
+    }
+    if (!Number.isFinite(maxTutorials) || maxTutorials < 1 || maxTutorials > 1000) {
+      toast('Tutorial limit must be between 1 and 1000.', 'error');
+      return;
+    }
+
+    setSavingPlan(true);
     try {
+      const payload = {
+        ...planForm,
+        name: planForm.name.trim(),
+        priceNgn,
+        durationDays,
+        maxTutorials,
+      };
       if (editingPlan) {
-        await apiRequest(`/api/admin/plans/${editingPlan.id}`, {
+        const res = await apiRequest<{ plan: SubscriptionPlan }>(`/api/admin/plans/${editingPlan.id}`, {
           method: 'PUT',
-          body: JSON.stringify(planForm),
+          body: JSON.stringify(payload),
         });
-        toast('Subscription plan updated.', 'success');
+        setPlans((prev) => prev.map((p) => (p.id === res.plan.id ? res.plan : p)));
+        toast(`Saved ${res.plan.name} (${formatNaira(res.plan.priceNgn)}).`, 'success');
       } else {
-        await apiRequest('/api/admin/plans', {
+        const res = await apiRequest<{ plan: SubscriptionPlan }>('/api/admin/plans', {
           method: 'POST',
-          body: JSON.stringify(planForm),
+          body: JSON.stringify(payload),
         });
-        toast('Subscription plan created.', 'success');
+        setPlans((prev) => [...prev, res.plan]);
+        toast(`Created ${res.plan.name} (${formatNaira(res.plan.priceNgn)}).`, 'success');
       }
       setPlanModalOpen(false);
       setEditingPlan(null);
-      await loadAdmin();
-      await refreshMeta();
+      await Promise.all([loadAdmin(), refreshMeta()]);
     } catch (err: any) {
       toast(err?.message || 'Save failed.', 'error');
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -1146,7 +1178,9 @@ export function AdminDashboardPage() {
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={planForm.isActive} onChange={(e) => setPlanForm({ ...planForm, isActive: e.target.checked })} /> Active</label>
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={planForm.isRecommended} onChange={(e) => setPlanForm({ ...planForm, isRecommended: e.target.checked })} /> Highlight Popular</label>
           </div>
-          <button type="submit" className="w-full py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold cursor-pointer">Save Plan</button>
+          <button type="submit" disabled={savingPlan} className="w-full py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] disabled:opacity-60 cursor-pointer">
+            {savingPlan ? 'Saving Plan...' : 'Save Plan'}
+          </button>
         </form>
       </Modal>
 

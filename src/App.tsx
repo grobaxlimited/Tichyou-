@@ -16,7 +16,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AboutPage } from './pages/AboutPage';
 import { applySeoMetadata, getRouteSeo } from './lib/seo';
-import { OfflineIndicator, PWAInstallBanner } from './components/pwa/PWAInstallUI';
+import { OfflineIndicator, PWAInstallPopup } from './components/pwa/PWAInstallUI';
 
 function RouterView() {
   const { route } = useApp();
@@ -127,7 +127,7 @@ export default function App() {
           </div>
           <Footer />
           <MobileBottomNav />
-          <PWAInstallBanner />
+          <PWAInstallPopup />
           <OfflineIndicator />
           <ToastContainer />
         </div>

@@ -4,7 +4,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import {
   addAuditLog,
   addNotification,
@@ -3367,55 +3366,77 @@ app.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').send(xml);
 });
 
-// Boot & Vite middleware / static serving
-async function startServer() {
-  ensureDirectories();
-  const db = getDb();
-  purgeAllMockUserData();
-  const restoredProfiles = restoreOrphanedApprovedTutorProfiles();
-  if (restoredProfiles > 0) {
-    console.log(`Restored ${restoredProfiles} approved tutor profile(s) from application records.`);
-  }
-  enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
-  ensureEducationalTaxonomyAndLocations();
-  ensureStarterAndProPlans();
-  runSubscriptionLifecycleSweep();
+// Idempotent backend initialization (works both on persistent Node servers & Vercel serverless cold starts)
+let backendInitPromise: Promise<void> | null = null;
 
-  // Wire automatic write-through persistence to Supabase PostgreSQL whenever tables are live
-  registerDbSaveListener((snapshot) => {
-    const token = requestAuthStore.getStore()?.supabaseAccessToken;
-    scheduleSupabaseSync(snapshot, token);
-  });
+export function initializeBackend(): Promise<void> {
+  if (backendInitPromise) return backendInitPromise;
+  backendInitPromise = (async () => {
+    ensureDirectories();
+    const db = getDb();
+    purgeAllMockUserData();
+    const restoredProfiles = restoreOrphanedApprovedTutorProfiles();
+    if (restoredProfiles > 0) {
+      console.log(`Restored ${restoredProfiles} approved tutor profile(s) from application records.`);
+    }
+    enforceSingleAdminUid(ALLOWED_ADMIN_SUPABASE_UID);
+    ensureEducationalTaxonomyAndLocations();
+    ensureStarterAndProPlans();
+    runSubscriptionLifecycleSweep();
 
-  // Non-blocking boot check & optional hydration when SUPABASE_SECRET_KEY + tables exist
-  void (async () => {
-    try {
-      const hydration = await hydrateFromSupabaseIfAvailable(db);
-      if (hydration.hydrated && hydration.mergedCount > 0) {
-        saveDb({ skipSync: true });
-        console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
-      }
-      const schemaStatus = await checkSupabaseSchemaReady(true);
-      if (schemaStatus.tablesReady) {
-        console.log(`Supabase PostgreSQL persistence active (${schemaStatus.storageMode}).`);
-        if (schemaStatus.hasServerKey) {
-          await syncDatabaseToSupabase(db);
-          const bucket = await ensureMediaBucket();
-          if (bucket.ok) {
-            console.log('Supabase Storage bucket ready for permanent image uploads.');
-          } else if (bucket.error) {
-            console.warn('Supabase Storage bucket check:', bucket.error);
-          }
+    // Wire automatic write-through persistence to Supabase PostgreSQL whenever tables are live
+    registerDbSaveListener((snapshot) => {
+      const token = requestAuthStore.getStore()?.supabaseAccessToken;
+      scheduleSupabaseSync(snapshot, token);
+    });
+
+    const syncFromCloud = async () => {
+      try {
+        const hydration = await hydrateFromSupabaseIfAvailable(db);
+        if (hydration.hydrated && hydration.mergedCount > 0) {
+          saveDb({ skipSync: true });
+          console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
         }
-      } else if (schemaStatus.configured) {
-        console.log(
-          `Supabase connected — waiting for supabase/schema.sql (${schemaStatus.missingTables.length} table(s) not yet created). Local atomic mirror is active.`
-        );
+        const schemaStatus = await checkSupabaseSchemaReady(true);
+        if (schemaStatus.tablesReady) {
+          console.log(`Supabase PostgreSQL persistence active (${schemaStatus.storageMode}).`);
+          if (schemaStatus.hasServerKey) {
+            if (!process.env.VERCEL) {
+              await syncDatabaseToSupabase(db);
+            }
+            const bucket = await ensureMediaBucket();
+            if (bucket.ok) {
+              console.log('Supabase Storage bucket ready for permanent image uploads.');
+            } else if (bucket.error) {
+              console.warn('Supabase Storage bucket check:', bucket.error);
+            }
+          }
+        } else if (schemaStatus.configured) {
+          console.log(
+            `Supabase connected — waiting for supabase/schema.sql (${schemaStatus.missingTables.length} table(s) not yet created). Local atomic mirror is active.`
+          );
+        }
+      } catch {
+        // Never block server startup if Supabase is unreachable
       }
-    } catch {
-      // Never block server startup if Supabase is unreachable
+    };
+
+    if (process.env.VERCEL) {
+      // On serverless cold starts, hydrate from Supabase before handling the first API request
+      await syncFromCloud();
+    } else {
+      void syncFromCloud();
     }
   })();
+
+  return backendInitPromise;
+}
+
+export { app };
+
+// Boot & Vite middleware / static serving (skipped inside Vercel serverless)
+async function startServer() {
+  await initializeBackend();
 
   // Automated subscription lifecycle scheduler (runs every 60 seconds)
   setInterval(() => {
@@ -3427,6 +3448,7 @@ async function startServer() {
   }, 60 * 1000).unref();
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3445,4 +3467,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}

@@ -491,7 +491,6 @@ export function Footer() {
           <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
             Become a Tutor
           </button>
-          <PWAInstallButton variant="footer" />
         </div>
       </div>
       <div className="border-t border-[#EEF3FC] bg-[#F5F8FF]">

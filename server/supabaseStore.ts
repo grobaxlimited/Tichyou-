@@ -965,6 +965,32 @@ export function scheduleSupabaseSync(db: DatabaseSchema, accessToken?: string): 
   syncTimer.unref?.();
 }
 
+export async function flushSupabaseSync(accessToken?: string): Promise<void> {
+  const hadPendingTimer = Boolean(syncTimer);
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+
+  if (activeSyncPromise) {
+    await activeSyncPromise.catch(() => {});
+  }
+
+  if (!hadPendingTimer) return;
+  const snap = latestDbRef;
+  const tok = accessToken || pendingToken;
+  pendingToken = undefined;
+  if (!snap) return;
+  if (!hasServerSecretKey() && !tok) return;
+
+  activeSyncPromise = syncDatabaseToSupabase(snap, tok)
+    .catch(() => ({ tablesReady: false, mode: 'none' as const, syncedTables: [], errors: [] }))
+    .finally(() => {
+      activeSyncPromise = null;
+    });
+  await activeSyncPromise;
+}
+
 export async function deleteSupabaseRow(
   table: SupabaseTableName,
   id: string,

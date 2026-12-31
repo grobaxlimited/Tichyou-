@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Download, PlusSquare, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import { ChevronRight, Download, PlusSquare, Share, Smartphone, WifiOff } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { Modal } from '../ui/Primitives';
@@ -103,7 +103,7 @@ function InstallGuideModal({ open, isIOS, onClose }: InstallGuideModalProps) {
 }
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'drawer' | 'footer';
+  variant?: 'header' | 'drawer';
   onAction?: () => void;
 }
 
@@ -149,22 +149,6 @@ export function PWAInstallButton({ variant = 'header', onAction }: PWAInstallBut
     );
   }
 
-  if (variant === 'footer') {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={handleClick}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1769E8] dark:text-[#60A5FA] hover:text-[#0B47A1] transition-colors cursor-pointer"
-        >
-          <Download className="w-4 h-4" />
-          Download App
-        </button>
-        <InstallGuideModal open={guideOpen} isIOS={isIOS} onClose={() => setGuideOpen(false)} />
-      </>
-    );
-  }
-
   return (
     <>
       <button
@@ -180,90 +164,129 @@ export function PWAInstallButton({ variant = 'header', onAction }: PWAInstallBut
   );
 }
 
-export function PWAInstallBanner() {
+export function PWAInstallPopup() {
   const { isInstallable, isInstalled, isIOS, bannerDismissed, install, dismissBanner } = usePWAInstall();
   const [ready, setReady] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [showIOSSteps, setShowIOSSteps] = useState(false);
 
-  // Show smoothly after initial paint so first impression stays calm
+  // Show smoothly as a centered pop-up after initial paint
   useEffect(() => {
-    const timer = window.setTimeout(() => setReady(true), 2500);
+    const timer = window.setTimeout(() => setReady(true), 2200);
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Hide if already installed, dismissed, or not ready yet
-  if (isInstalled || bannerDismissed || !ready) return null;
-
-  // Show banner automatically when Chromium offers native install OR on iOS Safari
-  if (!isInstallable && !isIOS) return null;
+  const isOpen = !isInstalled && !bannerDismissed && ready && (isInstallable || isIOS);
 
   const handleInstall = async () => {
     if (isInstallable) {
       const outcome = await install();
       if (outcome === 'unavailable') {
-        setGuideOpen(true);
+        setShowIOSSteps(true);
       } else if (outcome === 'dismissed') {
         dismissBanner();
       }
       return;
     }
-    setGuideOpen(true);
+    setShowIOSSteps(true);
   };
 
+  if (!isOpen) return null;
+
   return (
-    <>
-      <div
-        role="dialog"
-        aria-label="Install Grobaax app"
-        className="fixed bottom-20 md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[360px] z-40 rounded-2xl bg-white dark:bg-[#111A2E] border border-[#D8E6FF] dark:border-[#243350] shadow-xl p-4"
-      >
-        <div className="flex items-start gap-3">
+    <Modal open={isOpen} title="Install Grobaax App" onClose={dismissBanner} maxWidth="max-w-sm">
+      <div className="space-y-4">
+        <div className="flex items-center gap-3.5">
           <img
             src="/pwa-192x192.png"
             alt="Grobaax"
-            className="w-11 h-11 rounded-xl shrink-0"
+            className="w-14 h-14 rounded-2xl shrink-0"
           />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-sm font-bold text-[#172B4D] dark:text-[#F1F5F9]">
-                Install Grobaax App
-              </p>
-              <button
-                type="button"
-                onClick={dismissBanner}
-                aria-label="Dismiss install banner"
-                className="text-[#94A3B8] hover:text-[#475569] dark:hover:text-white -mt-0.5 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+          <div className="min-w-0">
+            <p className="text-base font-bold text-[#172B4D] dark:text-[#F1F5F9]">Grobaax</p>
             <p className="text-xs text-[#5A6B85] dark:text-[#94A3B8] mt-0.5 leading-relaxed">
               {isIOS
-                ? 'Add Grobaax to your iPhone or iPad home screen for faster access.'
-                : 'Download Grobaax on your device for instant app-like access anytime.'}
+                ? 'Add Grobaax to your iPhone or iPad home screen for quick app-like access.'
+                : 'Install Grobaax on your device for faster access anytime—right from your home screen.'}
             </p>
-            <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleInstall}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-bold hover:bg-[#0B47A1] transition-colors cursor-pointer"
-              >
-                {isIOS ? <Smartphone className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                {isIOS ? 'How to Install' : 'Download App'}
-              </button>
-              <button
-                type="button"
-                onClick={dismissBanner}
-                className="px-3 py-2 rounded-xl text-xs font-semibold text-[#5A6B85] dark:text-[#94A3B8] hover:bg-[#F3F5F8] dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
-              >
-                Not now
-              </button>
-            </div>
           </div>
         </div>
+
+        {(showIOSSteps || isIOS) && (
+          <ol className="space-y-2.5 text-xs text-[#334155] dark:text-[#CBD5E1] rounded-xl bg-[#F1F6FF] dark:bg-[#172541] border border-[#D8E6FF] dark:border-[#243350] p-3.5">
+            {isIOS ? (
+              <>
+                <li className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <span>
+                    Tap{' '}
+                    <strong className="inline-flex items-center gap-1 text-[#172B4D] dark:text-white">
+                      <Share className="w-3 h-3 text-[#1769E8]" /> Share
+                    </strong>{' '}
+                    in Safari toolbar.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                    2
+                  </span>
+                  <span>
+                    Select{' '}
+                    <strong className="inline-flex items-center gap-1 text-[#172B4D] dark:text-white">
+                      <PlusSquare className="w-3 h-3 text-[#1769E8]" /> Add to Home Screen
+                    </strong>
+                    .
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                    3
+                  </span>
+                  <span>
+                    Tap <strong className="text-[#172B4D] dark:text-white">Add</strong> to finish installing.
+                  </span>
+                </li>
+              </>
+            ) : (
+              <li>
+                Tap the browser menu (<strong className="text-[#172B4D] dark:text-white">⋮</strong>) and choose{' '}
+                <strong className="text-[#172B4D] dark:text-white">Install app</strong>.
+              </li>
+            )}
+          </ol>
+        )}
+
+        <div className="flex items-center gap-2.5 pt-1">
+          {!isIOS ? (
+            <button
+              type="button"
+              onClick={handleInstall}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1] transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Install App
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={dismissBanner}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1] transition-colors cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4" />
+              Got it
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={dismissBanner}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold text-[#5A6B85] dark:text-[#94A3B8] hover:bg-[#F3F5F8] dark:hover:bg-[#1E293B] transition-colors cursor-pointer"
+          >
+            {isIOS ? 'Close' : 'Later'}
+          </button>
+        </div>
       </div>
-      <InstallGuideModal open={guideOpen} isIOS={isIOS} onClose={() => setGuideOpen(false)} />
-    </>
+    </Modal>
   );
 }
 

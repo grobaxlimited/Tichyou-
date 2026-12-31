@@ -55,6 +55,16 @@ export async function getSupabaseConfig(forceRefresh = false): Promise<SupabaseP
           error: `Could not load Supabase configuration (HTTP ${res.status}).`,
         } satisfies SupabasePublicConfig;
       }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return {
+          configured: false,
+          url: null,
+          publishableKey: null,
+          missingVars: ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'],
+          error: 'API server route is not reachable (received HTML instead of JSON).',
+        } satisfies SupabasePublicConfig;
+      }
       const data = (await res.json()) as SupabasePublicConfig;
       cachedConfig = data;
       return data;

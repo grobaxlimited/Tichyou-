@@ -321,7 +321,7 @@ export function toPublicUser(user: UserEntity): UserPublic {
     .filter((a) => a.userId === user.id)
     .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())[0];
   const tutorStatus = tutorProfile?.status || latestApp?.status || null;
-  const isApprovedTutor = tutorProfile?.status === 'approved';
+  const isApprovedTutor = tutorProfile?.status === 'approved' || (!tutorProfile && latestApp?.status === 'approved');
   const hasActiveSubscription = Boolean(getActiveSubscription(user.id));
 
   return {

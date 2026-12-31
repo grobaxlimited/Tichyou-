@@ -37,6 +37,7 @@ import {
   checkSupabaseSchemaReady,
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
+  refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
 } from './server/supabaseStore';
@@ -1005,12 +1006,18 @@ app.post('/api/auth/supabase/sync', async (req: Request, res: Response) => {
     return;
   }
 
+  await refreshUserTutorStateFromSupabase(getDb(), result.user.id);
+  const unreadNotifications = getDb().notifications.filter(
+    (n) => n.userId === result.user.id && !n.isRead
+  ).length;
   const token = signSessionToken(result.user.id, result.user.role);
-  res.json({ token, user: toPublicUser(result.user) });
+  res.json({ token, user: toPublicUser(result.user), unreadNotifications });
 });
 
-app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshUserTutorStateFromSupabase(db, req.user!.id);
   const unreadNotifications = db.notifications.filter((n) => n.userId === req.user!.id && !n.isRead).length;
   res.json({ user: toPublicUser(req.user!), unreadNotifications });
 });
@@ -1168,8 +1175,10 @@ app.post('/api/notifications/read-all', requireAuth, (req: AuthedRequest, res: R
 });
 
 // ---------- TUTOR APPLICATIONS (FREE) ----------
-app.get('/api/tutor-applications/mine', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/tutor-applications/mine', requireAuth, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshUserTutorStateFromSupabase(db, req.user!.id);
   const applications = db.tutorApplications
     .filter((a) => a.userId === req.user!.id)
     .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
@@ -3394,8 +3403,12 @@ export function initializeBackend(): Promise<void> {
       try {
         const hydration = await hydrateFromSupabaseIfAvailable(db);
         if (hydration.hydrated && hydration.mergedCount > 0) {
+          restoreOrphanedApprovedTutorProfiles();
           saveDb({ skipSync: true });
           console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
+        } else if (!hydration.hydrated && process.env.VERCEL) {
+          // Allow the next serverless request to retry hydration if Supabase was briefly unreachable
+          backendInitPromise = null;
         }
         const schemaStatus = await checkSupabaseSchemaReady(true);
         if (schemaStatus.tablesReady) {
@@ -3417,6 +3430,9 @@ export function initializeBackend(): Promise<void> {
           );
         }
       } catch {
+        if (process.env.VERCEL) {
+          backendInitPromise = null;
+        }
         // Never block server startup if Supabase is unreachable
       }
     };

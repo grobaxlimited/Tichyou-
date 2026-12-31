@@ -68,11 +68,47 @@ function readInitialRoute(): string {
   return '/';
 }
 
+const USER_CACHE_KEY = 'grobaax-user-cache';
+
+function readCachedUser(): UserPublic | null {
+  try {
+    const raw = window.localStorage.getItem(USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserPublic;
+    return parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(nextUser: UserPublic | null): void {
+  try {
+    if (nextUser) {
+      window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(nextUser));
+    } else {
+      window.localStorage.removeItem(USER_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}
+
+function mergeUserPreserveTutorStatus(prev: UserPublic | null, next: UserPublic): UserPublic {
+  if (prev && prev.id === next.id && prev.isApprovedTutor && !next.isApprovedTutor && next.tutorStatus !== 'suspended') {
+    return {
+      ...next,
+      isApprovedTutor: true,
+      tutorStatus: prev.tutorStatus || 'approved',
+    };
+  }
+  return next;
+}
+
 async function syncSupabaseSessionWithServer(
   accessToken: string,
   extraProfile?: { fullName?: string; phone?: string; state?: string; lga?: string; city?: string }
-): Promise<{ token: string; user: UserPublic }> {
-  return apiRequest<{ token: string; user: UserPublic }>('/api/auth/supabase/sync', {
+): Promise<{ token: string; user: UserPublic; unreadNotifications?: number }> {
+  return apiRequest<{ token: string; user: UserPublic; unreadNotifications?: number }>('/api/auth/supabase/sync', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -82,7 +118,7 @@ async function syncSupabaseSessionWithServer(
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserPublic | null>(null);
+  const [user, setUserState] = useState<UserPublic | null>(() => readCachedUser());
   const [authLoading, setAuthLoading] = useState(true);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [route, setRoute] = useState<string>(readInitialRoute);
@@ -90,6 +126,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const lastSyncedAccessTokenRef = React.useRef<string | null>(null);
+
+  const setUser = useCallback((updater: UserPublic | null | ((prev: UserPublic | null) => UserPublic | null)) => {
+    setUserState((prev) => {
+      const rawNext = typeof updater === 'function' ? updater(prev) : updater;
+      const next = rawNext ? mergeUserPreserveTutorStatus(prev, rawNext) : null;
+      writeCachedUser(next);
+      return next;
+    });
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -200,15 +246,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const isRecoveryUrl = (window.location.hash || '').includes('type=recovery');
         const session = await getSupabaseSession();
         if (active && session?.access_token && !isRecoveryUrl) {
+          lastSyncedAccessTokenRef.current = session.access_token;
           const synced = await syncSupabaseSessionWithServer(session.access_token);
           if (active) {
             setSessionToken(synced.token);
             setUser(synced.user);
-            await refreshMe();
+            if (typeof synced.unreadNotifications === 'number') {
+              setUnreadNotifications(synced.unreadNotifications);
+            }
           }
+        } else if (active && !session?.access_token) {
+          lastSyncedAccessTokenRef.current = null;
+          setUser(null);
+          setUnreadNotifications(0);
         }
       } catch {
-        // Ignore stale or unconfigured session on boot
+        // Keep existing cached state if server is momentarily unreachable
       } finally {
         if (active) setAuthLoading(false);
       }
@@ -220,17 +273,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (event === 'SIGNED_OUT') {
+          lastSyncedAccessTokenRef.current = null;
           setSessionToken(null);
           setUser(null);
           setUnreadNotifications(0);
           return;
         }
         if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session?.access_token) {
+          if (event === 'SIGNED_IN' && lastSyncedAccessTokenRef.current === session.access_token) {
+            return;
+          }
+          lastSyncedAccessTokenRef.current = session.access_token;
           try {
             const synced = await syncSupabaseSessionWithServer(session.access_token);
             if (active) {
               setSessionToken(synced.token);
               setUser(synced.user);
+              if (typeof synced.unreadNotifications === 'number') {
+                setUnreadNotifications(synced.unreadNotifications);
+              }
             }
           } catch {
             // Keep existing session state
@@ -244,7 +305,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [navigate, refreshMe]);
+  }, [navigate, setUser]);
 
   const setSession = useCallback(
     (token: string, nextUser: UserPublic) => {
@@ -252,7 +313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(nextUser);
       refreshMe();
     },
-    [refreshMe]
+    [refreshMe, setUser]
   );
 
   const login = useCallback(
@@ -262,13 +323,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!accessToken) {
         throw new Error('Could not establish a sign-in session. Please verify your email and try again.');
       }
+      lastSyncedAccessTokenRef.current = accessToken;
       const synced = await syncSupabaseSessionWithServer(accessToken);
       setSessionToken(synced.token);
       setUser(synced.user);
-      await refreshMe();
+      if (typeof synced.unreadNotifications === 'number') {
+        setUnreadNotifications(synced.unreadNotifications);
+      }
+      setAuthLoading(false);
       return synced.user;
     },
-    [refreshMe]
+    [setUser]
   );
 
   const register = useCallback(
@@ -295,6 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (authResult.session?.access_token) {
+        lastSyncedAccessTokenRef.current = authResult.session.access_token;
         const synced = await syncSupabaseSessionWithServer(authResult.session.access_token, {
           fullName: payload.fullName,
           phone: payload.phone,
@@ -304,13 +370,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         setSessionToken(synced.token);
         setUser(synced.user);
-        await refreshMe();
+        if (typeof synced.unreadNotifications === 'number') {
+          setUnreadNotifications(synced.unreadNotifications);
+        }
+        setAuthLoading(false);
         return { user: synced.user, requiresEmailConfirmation: false };
       }
 
       return { user: null, requiresEmailConfirmation: true };
     },
-    [refreshMe]
+    [setUser]
   );
 
   const requestPasswordReset = useCallback(async (email: string) => {
@@ -348,12 +417,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore logout network hiccups
     }
+    lastSyncedAccessTokenRef.current = null;
     setSessionToken(null);
     setUser(null);
     setUnreadNotifications(0);
     navigate('/');
     toast('You have been signed out.', 'info');
-  }, [navigate, toast]);
+  }, [navigate, setUser, toast]);
 
   return (
     <AppContext.Provider

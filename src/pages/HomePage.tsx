@@ -56,7 +56,7 @@ function getSkillIcon(name: string) {
 }
 
 export function HomePage() {
-  const { navigate, user } = useApp();
+  const { navigate, user, authLoading } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedState, setSelectedState] = useState(user?.state || '');
   const [selectedLga, setSelectedLga] = useState(user?.lga || '');
@@ -200,13 +200,31 @@ export function HomePage() {
                 Find a Tutor
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors"
-              >
-                Become a Tutor
-              </button>
+              {user?.isApprovedTutor ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/tutor')}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors"
+                >
+                  Tutor Dashboard
+                </button>
+              ) : user?.tutorStatus === 'pending' ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/profile/apply')}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors"
+                >
+                  Application Pending
+                </button>
+              ) : !authLoading || user ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors"
+                >
+                  Become a Tutor
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -525,27 +543,71 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* 9. BECOME A TUTOR CTA BANNER (Free application — no subscription pricing shown here) */}
-        <section className="bg-[#0B47A1] text-white rounded-3xl p-8 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-start gap-4 max-w-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#60A5FA] flex items-center justify-center shrink-0">
-              <Users className="w-6 h-6" />
+        {/* 9. TUTOR CTA BANNER (Adapts once user has already applied or been approved) */}
+        {user?.isApprovedTutor ? (
+          <section className="bg-[#0B47A1] text-white rounded-3xl p-8 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 max-w-2xl">
+              <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#60A5FA] flex items-center justify-center shrink-0">
+                <Users className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-extrabold">Manage Your Tutoring on Grobaax</h2>
+                <p className="text-sm text-[#DBEAFE] mt-1.5 leading-relaxed">
+                  Your tutor account is approved. Open your dashboard to manage tutorials, connected learners, exams, and certificates.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-2xl font-extrabold">Want to Teach Students Near You?</h2>
-              <p className="text-sm text-[#DBEAFE] mt-1.5 leading-relaxed">
-                Apply to become a Grobaax tutor for free. Share your primary school, secondary school, exam prep expertise, or practical skills with learners across Nigeria.
-              </p>
+            <button
+              type="button"
+              onClick={() => navigate('/tutor')}
+              className="px-6 py-3 rounded-xl bg-white text-[#0B47A1] text-sm font-bold hover:bg-[#F5F8FF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Open Tutor Dashboard
+            </button>
+          </section>
+        ) : user?.tutorStatus === 'pending' ? (
+          <section className="bg-[#0B47A1] text-white rounded-3xl p-8 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 max-w-2xl">
+              <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#60A5FA] flex items-center justify-center shrink-0">
+                <Users className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-extrabold">Your Tutor Application Is Under Review</h2>
+                <p className="text-sm text-[#DBEAFE] mt-1.5 leading-relaxed">
+                  We have received your application. You will get an in-app notification as soon as it is approved.
+                </p>
+              </div>
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
-            className="px-6 py-3 rounded-xl bg-white text-[#0B47A1] text-sm font-bold hover:bg-[#F5F8FF] transition-colors whitespace-nowrap shrink-0"
-          >
-            Become a Tutor
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={() => navigate('/profile/apply')}
+              className="px-6 py-3 rounded-xl bg-white text-[#0B47A1] text-sm font-bold hover:bg-[#F5F8FF] transition-colors whitespace-nowrap shrink-0"
+            >
+              View Status
+            </button>
+          </section>
+        ) : !authLoading || user ? (
+          <section className="bg-[#0B47A1] text-white rounded-3xl p-8 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 max-w-2xl">
+              <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#60A5FA] flex items-center justify-center shrink-0">
+                <Users className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-extrabold">Want to Teach Students Near You?</h2>
+                <p className="text-sm text-[#DBEAFE] mt-1.5 leading-relaxed">
+                  Apply to become a Grobaax tutor for free. Share your primary school, secondary school, exam prep expertise, or practical skills with learners across Nigeria.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
+              className="px-6 py-3 rounded-xl bg-white text-[#0B47A1] text-sm font-bold hover:bg-[#F5F8FF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Become a Tutor
+            </button>
+          </section>
+        ) : null}
       </div>
     </main>
   );

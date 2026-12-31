@@ -1011,15 +1011,41 @@ export async function deleteSupabaseRow(
 
 // ==================== HYDRATION (SUPABASE -> LOCAL MIRROR ON BOOT) ====================
 
-function mergeById<T extends { id: string }>(localItems: T[], remoteItems: T[]): number {
-  const byId = new Map<string, T>();
-  for (const item of localItems) byId.set(item.id, item);
+function getRecordTimestamp(item: unknown): number {
+  if (!item || typeof item !== 'object') return 0;
+  const rec = item as Record<string, unknown>;
+  const raw = rec.updatedAt || rec.reviewedAt || rec.submittedAt || rec.createdAt;
+  if (typeof raw !== 'string') return 0;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function mergeById<T extends { id: string }>(
+  localItems: T[],
+  remoteItems: T[],
+  options?: { updateIfNewer?: boolean }
+): number {
+  const byId = new Map<string, { index: number; item: T }>();
+  for (let i = 0; i < localItems.length; i += 1) {
+    byId.set(localItems[i].id, { index: i, item: localItems[i] });
+  }
   let changed = 0;
   for (const remote of remoteItems) {
-    if (!byId.has(remote.id)) {
+    const existing = byId.get(remote.id);
+    if (!existing) {
       localItems.push(remote);
-      byId.set(remote.id, remote);
+      byId.set(remote.id, { index: localItems.length - 1, item: remote });
       changed += 1;
+    } else if (options?.updateIfNewer) {
+      const localTs = getRecordTimestamp(existing.item);
+      const remoteTs = getRecordTimestamp(remote);
+      const localStatus = (existing.item as { status?: string }).status;
+      const remoteStatus = (remote as { status?: string }).status;
+      if (remoteTs > localTs || (remoteStatus === 'approved' && localStatus !== 'approved')) {
+        localItems[existing.index] = { ...existing.item, ...remote };
+        byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
+        changed += 1;
+      }
     }
   }
   return changed;
@@ -1167,7 +1193,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           submittedAt: a.submitted_at,
           reviewedAt: a.reviewed_at || undefined,
           reviewedBy: a.reviewed_by || undefined,
-        }))
+        })),
+        { updateIfNewer: true }
       );
     }
     if (tutorProfilesRes.data) {
@@ -1198,7 +1225,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           signatureUrl: p.signature_url || undefined,
           createdAt: p.created_at,
           updatedAt: p.updated_at,
-        }))
+        })),
+        { updateIfNewer: true }
       );
     }
     if (tutorialsRes.data) {
@@ -1473,3 +1501,120 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
     return { hydrated: false, mergedCount: 0 };
   }
 }
+
+/**
+ * Lightweight per-user refresh so every serverless instance immediately reflects
+ * approved tutor profiles, applications, and active subscriptions from Supabase.
+ */
+export async function refreshUserTutorStateFromSupabase(
+  db: DatabaseSchema,
+  userId: string
+): Promise<boolean> {
+  if (!userId) return false;
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
+
+  try {
+    const [appsRes, tutorProfilesRes, subsRes] = await Promise.all([
+      adminClient.from('tutor_applications').select('*').eq('user_id', userId),
+      adminClient.from('tutor_profiles').select('*').eq('user_id', userId),
+      adminClient.from('subscriptions').select('*').eq('tutor_user_id', userId),
+    ]);
+
+    let changed = 0;
+    if (appsRes.data) {
+      changed += mergeById(
+        db.tutorApplications,
+        appsRes.data.map((a) => ({
+          id: a.id,
+          userId: a.user_id,
+          fullName: a.full_name,
+          avatarUrl: a.avatar_url || undefined,
+          phone: a.phone,
+          whatsappNumber: a.whatsapp_number,
+          state: a.state || undefined,
+          lga: a.lga || undefined,
+          city: a.city || undefined,
+          location: a.location || [a.city, a.lga, a.state].filter(Boolean).join(', '),
+          educationLevel: a.education_level || undefined,
+          examTypes: a.exam_types || [],
+          academicStatus: a.academic_status || undefined,
+          portfolioUrl: a.portfolio_url || undefined,
+          bio: a.bio,
+          experience: a.experience || '',
+          expertise: a.subjects || [],
+          teachingMode: a.teaching_mode,
+          status: a.status,
+          adminNote: a.admin_note || undefined,
+          submittedAt: a.submitted_at,
+          reviewedAt: a.reviewed_at || undefined,
+          reviewedBy: a.reviewed_by || undefined,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+    if (tutorProfilesRes.data) {
+      changed += mergeById(
+        db.tutorProfiles,
+        tutorProfilesRes.data.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url || undefined,
+          phone: p.phone,
+          whatsappNumber: p.whatsapp_number,
+          state: p.state || undefined,
+          lga: p.lga || undefined,
+          city: p.city || undefined,
+          location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+          educationLevels: p.education_levels || [],
+          examTypes: p.exam_types || [],
+          expertise: p.expertise || [],
+          academicStatus: p.academic_status || undefined,
+          portfolioUrl: p.portfolio_url || undefined,
+          bio: p.bio,
+          experience: p.experience || '',
+          teachingMode: p.teaching_mode,
+          status: p.status,
+          organizationName: p.organization_name || undefined,
+          logoUrl: p.logo_url || undefined,
+          signatureUrl: p.signature_url || undefined,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+    if (subsRes.data) {
+      changed += mergeById(
+        db.subscriptions,
+        subsRes.data.map((s) => ({
+          id: s.id,
+          tutorUserId: s.tutor_user_id,
+          tutorProfileId: s.tutor_profile_id,
+          planId: s.plan_id,
+          planName: s.plan_name || '',
+          billingCycle: s.billing_cycle || 'monthly',
+          priceNgn: s.price_ngn,
+          maxTutorials: typeof s.max_tutorials === 'number' && s.max_tutorials >= 1 ? s.max_tutorials : (s.plan_id === 'plan_pro' ? 10 : 5),
+          status: s.status,
+          startedAt: s.started_at,
+          expiresAt: s.expires_at,
+          lastPaymentRef: s.last_payment_ref || undefined,
+          source: s.source,
+          remindersSent: s.reminders_sent || [],
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+    return changed > 0;
+  } catch {
+    return false;
+  }
+}
+

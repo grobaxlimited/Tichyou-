@@ -23,7 +23,7 @@ import { Avatar, BrandLogo } from './ui/Primitives';
 import { PWAInstallButton } from './pwa/PWAInstallUI';
 
 export function Header() {
-  const { user, route, navigate, logout, unreadNotifications } = useApp();
+  const { user, authLoading, route, navigate, logout, unreadNotifications } = useApp();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -89,7 +89,11 @@ export function Header() {
               <button type="button" onClick={() => go('/tutor')} className={navLinkCls(cleanPath.startsWith('/tutor'))}>
                 Tutor Dashboard
               </button>
-            ) : (
+            ) : user?.tutorStatus === 'pending' ? (
+              <button type="button" onClick={() => go('/profile/apply')} className={navLinkCls(cleanPath === '/profile/apply')}>
+                Tutor Status
+              </button>
+            ) : !authLoading || user ? (
               <button
                 type="button"
                 onClick={() => go(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
@@ -97,7 +101,7 @@ export function Header() {
               >
                 Become a Tutor
               </button>
-            )}
+            ) : null}
             <button type="button" onClick={() => go('/about')} className={navLinkCls(cleanPath.startsWith('/about'))}>
               About
             </button>
@@ -249,7 +253,15 @@ export function Header() {
                   </span>
                   <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
                 </button>
-              ) : (
+              ) : user?.tutorStatus === 'pending' ? (
+                <button type="button" onClick={() => go('/profile/apply')} className={drawerItemCls(cleanPath === '/profile/apply')}>
+                  <span className="inline-flex items-center gap-3">
+                    <GraduationCap className="w-4 h-4 text-[#1769E8]" />
+                    Tutor Status
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                </button>
+              ) : !authLoading || user ? (
                 <button
                   type="button"
                   onClick={() => go(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
@@ -261,7 +273,7 @@ export function Header() {
                   </span>
                   <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
                 </button>
-              )}
+              ) : null}
 
               {user && (
                 <>
@@ -424,7 +436,7 @@ export function MobileBottomNav() {
           aria-current={isTeach ? 'page' : undefined}
         >
           {user?.isApprovedTutor ? <LayoutDashboard className="w-5 h-5" /> : <GraduationCap className="w-5 h-5" />}
-          <span>{user?.isApprovedTutor ? 'Tutor' : 'Teach'}</span>
+          <span>{user?.isApprovedTutor ? 'Tutor' : user?.tutorStatus === 'pending' ? 'Status' : 'Teach'}</span>
         </button>
 
         <button
@@ -468,7 +480,7 @@ export function MobileBottomNav() {
 }
 
 export function Footer() {
-  const { navigate, settings } = useApp();
+  const { user, authLoading, navigate, settings } = useApp();
   return (
     <footer className="bg-white border-t border-[#DCE6F5] mt-16 pb-20 md:pb-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
@@ -488,9 +500,19 @@ export function Footer() {
           <button type="button" onClick={() => navigate('/verify')} className="hover:text-[#1769E8]">
             Verify Certificate
           </button>
-          <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
-            Become a Tutor
-          </button>
+          {user?.isApprovedTutor ? (
+            <button type="button" onClick={() => navigate('/tutor')} className="hover:text-[#1769E8]">
+              Tutor Dashboard
+            </button>
+          ) : user?.tutorStatus === 'pending' ? (
+            <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
+              Tutor Status
+            </button>
+          ) : !authLoading || user ? (
+            <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
+              Become a Tutor
+            </button>
+          ) : null}
         </div>
       </div>
       <div className="border-t border-[#EEF3FC] bg-[#F5F8FF]">

@@ -3,7 +3,7 @@ import { Award, BookOpen, CheckCircle2, GraduationCap, MapPin, MessageCircle, Se
 import { useApp } from '../context/AuthContext';
 
 export function AboutPage() {
-  const { navigate, user, settings } = useApp();
+  const { navigate, user, authLoading, settings } = useApp();
 
   const pillars = [
     {
@@ -60,13 +60,31 @@ export function AboutPage() {
             <Search className="w-4 h-4" />
             Find a Tutor
           </button>
-          <button
-            type="button"
-            onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#F5F8FF] text-[#0B47A1] border border-[#D8E6FF] text-sm font-semibold hover:bg-[#E7F0FF] transition-colors"
-          >
-            Become a Tutor
-          </button>
+          {user?.isApprovedTutor ? (
+            <button
+              type="button"
+              onClick={() => navigate('/tutor')}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#F5F8FF] text-[#0B47A1] border border-[#D8E6FF] text-sm font-semibold hover:bg-[#E7F0FF] transition-colors"
+            >
+              Tutor Dashboard
+            </button>
+          ) : user?.tutorStatus === 'pending' ? (
+            <button
+              type="button"
+              onClick={() => navigate('/profile/apply')}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#F5F8FF] text-[#0B47A1] border border-[#D8E6FF] text-sm font-semibold hover:bg-[#E7F0FF] transition-colors"
+            >
+              Tutor Status
+            </button>
+          ) : !authLoading || user ? (
+            <button
+              type="button"
+              onClick={() => navigate(user ? '/profile/apply' : '/auth?mode=register&next=/profile/apply')}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#F5F8FF] text-[#0B47A1] border border-[#D8E6FF] text-sm font-semibold hover:bg-[#E7F0FF] transition-colors"
+            >
+              Become a Tutor
+            </button>
+          ) : null}
         </div>
       </section>
 

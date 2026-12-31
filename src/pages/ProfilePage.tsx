@@ -242,7 +242,7 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
 
   const navItems: Array<{ id: ProfileTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'overview', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'apply', label: user.isApprovedTutor ? 'Tutor Status' : 'Become a Tutor', icon: <GraduationCap className="w-4 h-4" /> },
+    { id: 'apply', label: user.isApprovedTutor || tutorProfile?.status === 'approved' || user.tutorStatus === 'pending' || latestApp?.status === 'pending' ? 'Tutor Status' : 'Become a Tutor', icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'learning', label: 'My Tutorials / Learning', icon: <BookOpen className="w-4 h-4" />, badge: pendingInvites },
     { id: 'exams', label: 'My Examinations', icon: <ClipboardCheck className="w-4 h-4" />, badge: exams.filter((e) => !e.bestResult?.passed).length },
     { id: 'certificates', label: 'My Certificates', icon: <Award className="w-4 h-4" /> },
@@ -264,7 +264,7 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
 
   const mobilePageTitles: Record<ProfileTab, string> = {
     overview: 'My Profile',
-    apply: user.isApprovedTutor ? 'Tutor Status' : 'Become a Tutor',
+    apply: user.isApprovedTutor || tutorProfile?.status === 'approved' || user.tutorStatus === 'pending' || latestApp?.status === 'pending' ? 'Tutor Status' : 'Become a Tutor',
     learning: 'My Tutorials & Learning',
     exams: 'My Examinations',
     certificates: 'My Certificates',
@@ -401,11 +401,11 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                     Tutor Dashboard
                   </button>
                 </div>
-              ) : latestApp?.status === 'pending' ? (
+              ) : latestApp?.status === 'pending' || user.tutorStatus === 'pending' ? (
                 <div className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-6">
                   <h2 className="text-base font-bold text-[#172B4D]">Tutor application pending review</h2>
                   <p className="text-sm text-[#4A5A73] mt-1">
-                    Submitted {formatDate(latestApp.submittedAt)}. You will receive an in-app notification once an administrator approves or updates your application.
+                    {latestApp?.submittedAt ? `Submitted ${formatDate(latestApp.submittedAt)}. ` : ''}You will receive an in-app notification once an administrator approves or updates your application.
                   </p>
                 </div>
               ) : (
@@ -481,12 +481,20 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
 
           {tab === 'apply' && (
             <div className="max-w-2xl">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D]">Become a Tutor</h1>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D]">
+                {tutorProfile?.status === 'approved' || user.isApprovedTutor || latestApp?.status === 'pending' || user.tutorStatus === 'pending'
+                  ? 'Tutor Status'
+                  : 'Become a Tutor'}
+              </h1>
               <p className="text-sm text-[#5A6B85] mt-1">
-                Share your knowledge with learners across Grobaax. Applying is completely free.
+                {tutorProfile?.status === 'approved' || user.isApprovedTutor
+                  ? 'Your tutor account is active on Grobaax.'
+                  : latestApp?.status === 'pending' || user.tutorStatus === 'pending'
+                    ? 'Your tutor application is currently being reviewed by our team.'
+                    : 'Share your knowledge with learners across Grobaax. Applying is completely free.'}
               </p>
 
-              {tutorProfile?.status === 'approved' ? (
+              {tutorProfile?.status === 'approved' || user.isApprovedTutor ? (
                 <div className="mt-6 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-6 space-y-3">
                   <p className="text-base font-bold text-[#0B47A1] flex items-center gap-2">
                     <CheckCircle2 className="w-5 h-5" /> Approved Tutor

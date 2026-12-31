@@ -39,11 +39,14 @@ import {
   hydrateFromSupabaseIfAvailable,
   refreshPaymentByReferenceFromSupabase,
   refreshSubscriptionPlansFromSupabase,
+  refreshTutorialsFromSupabase,
   refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
+  upsertCategoryToSupabase,
   upsertPaymentToSupabase,
   upsertSubscriptionPlanToSupabase,
+  upsertTutorialToSupabase,
 } from './server/supabaseStore';
 import {
   checkPaymentRateLimit,
@@ -83,6 +86,7 @@ import {
 import type {
   AcademicTutorStatus,
   BillingCycle,
+  Category,
   Certificate,
   EducationLevel,
   Examination,
@@ -678,7 +682,9 @@ app.get('/api/taxonomies', (_req, res) => {
   });
 });
 
-app.get('/api/tutorials', (req: AuthedRequest, res: Response) => {
+app.get('/api/tutorials', async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  await refreshTutorialsFromSupabase(getDb());
   const q = safeText(req.query.q, 120).toLowerCase();
   const category = safeText(req.query.category, 80).toLowerCase();
   const level = safeText(req.query.level, 40).toLowerCase();
@@ -836,8 +842,10 @@ app.get('/api/tutorials', (req: AuthedRequest, res: Response) => {
   });
 });
 
-app.get('/api/tutorials/:id', (req, res) => {
+app.get('/api/tutorials/:id', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const tutorial = db.tutorials.find((t) => t.id === req.params.id);
   if (!tutorial) {
     res.status(404).json({ error: 'Tutorial not found.' });
@@ -857,8 +865,10 @@ app.get('/api/tutorials/:id', (req, res) => {
   res.json({ tutorial: view, moreFromTutor });
 });
 
-app.get('/api/tutors/:profileId', (req, res) => {
+app.get('/api/tutors/:profileId', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const profile = db.tutorProfiles.find((p) => p.id === req.params.profileId);
   if (!profile || profile.status === 'suspended' || profile.status === 'rejected') {
     res.status(404).json({ error: 'Tutor profile not found.' });
@@ -1726,10 +1736,15 @@ app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, re
 });
 
 // ---------- TUTOR DASHBOARD & MANAGEMENT ----------
-app.get('/api/tutor/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
-  runSubscriptionLifecycleSweep();
+app.get('/api/tutor/dashboard', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, user.id),
+    refreshTutorialsFromSupabase(db),
+  ]);
+  runSubscriptionLifecycleSweep();
   const profile = db.tutorProfiles.find((p) => p.userId === user.id) || null;
   const activeSub = getActiveSubscription(user.id);
   const myTutorials = db.tutorials.filter((t) => t.tutorUserId === user.id);
@@ -1831,9 +1846,14 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
   res.json({ profile });
 });
 
-app.get('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response) => {
-  runSubscriptionLifecycleSweep();
+app.get('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, req.user!.id),
+    refreshTutorialsFromSupabase(db),
+  ]);
+  runSubscriptionLifecycleSweep();
   const usage = getTutorTutorialUsage(req.user!.id);
   const list = db.tutorials
     .filter((t) => t.tutorUserId === req.user!.id)
@@ -1847,9 +1867,14 @@ app.get('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response)
   });
 });
 
-app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, user.id),
+    refreshTutorialsFromSupabase(db),
+  ]);
   const profile = db.tutorProfiles.find((p) => p.userId === user.id);
   if (!profile || profile.status !== 'approved') {
     res.status(403).json({
@@ -1905,8 +1930,9 @@ app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response
   }
 
   // Allow tutors to introduce new subjects/categories seamlessly
+  let createdCategory: Category | null = null;
   if (!db.categories.some((c) => c.name.toLowerCase() === category.toLowerCase())) {
-    db.categories.push({
+    createdCategory = {
       id: generateId('cat'),
       name: category,
       slug: category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
@@ -1915,7 +1941,8 @@ app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response
       iconName: 'book',
       isPopular: false,
       createdAt: new Date().toISOString(),
-    });
+    };
+    db.categories.push(createdCategory);
   }
 
   const nowIso = new Date().toISOString();
@@ -1941,18 +1968,35 @@ app.post('/api/tutor/tutorials', requireAuth, (req: AuthedRequest, res: Response
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+
+  if (createdCategory) {
+    await upsertCategoryToSupabase(createdCategory, req.supabaseAccessToken);
+  }
+
+  const persisted = await upsertTutorialToSupabase(tutorial, req.supabaseAccessToken);
+  if (!persisted.ok) {
+    if (createdCategory) {
+      db.categories = db.categories.filter((c) => c.id !== createdCategory!.id);
+    }
+    res.status(500).json({ error: `Could not save tutorial to the database: ${persisted.error || 'Please try again.'}` });
+    return;
+  }
+
   db.tutorials.unshift(tutorial);
   saveDb();
   res.status(201).json({ tutorial });
 });
 
-app.put('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+app.put('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const tut = db.tutorials.find((t) => t.id === req.params.id && t.tutorUserId === req.user!.id);
   if (!tut) {
     res.status(404).json({ error: 'Tutorial not found.' });
     return;
   }
+  const previous = { ...tut };
   if (typeof req.body?.title === 'string' && req.body.title.trim()) tut.title = safeText(req.body.title, 140);
   if (typeof req.body?.category === 'string' && req.body.category.trim()) tut.category = safeText(req.body.category, 80);
   if (typeof req.body?.subject === 'string') tut.subject = safeText(req.body.subject, 80) || undefined;
@@ -1973,13 +2017,26 @@ app.put('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Respo
     tut.location = safeText(req.body.location, 120);
   }
   tut.updatedAt = new Date().toISOString();
+
+  const persisted = await upsertTutorialToSupabase(tut, req.supabaseAccessToken);
+  if (!persisted.ok) {
+    Object.assign(tut, previous);
+    res.status(500).json({ error: `Could not update tutorial in the database: ${persisted.error || 'Please try again.'}` });
+    return;
+  }
+
   saveDb();
   res.json({ tutorial: tut });
 });
 
-app.patch('/api/tutor/tutorials/:id/status', requireAuth, (req: AuthedRequest, res: Response) => {
+app.patch('/api/tutor/tutorials/:id/status', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, user.id),
+    refreshTutorialsFromSupabase(db),
+  ]);
   const tut = db.tutorials.find((t) => t.id === req.params.id && t.tutorUserId === user.id);
   if (!tut) {
     res.status(404).json({ error: 'Tutorial not found.' });
@@ -2012,23 +2069,36 @@ app.patch('/api/tutor/tutorials/:id/status', requireAuth, (req: AuthedRequest, r
       return;
     }
   }
+  const previousStatus = tut.status;
+  const previousUpdatedAt = tut.updatedAt;
   tut.status = action;
   tut.updatedAt = new Date().toISOString();
+
+  const persisted = await upsertTutorialToSupabase(tut, req.supabaseAccessToken);
+  if (!persisted.ok) {
+    tut.status = previousStatus;
+    tut.updatedAt = previousUpdatedAt;
+    res.status(500).json({ error: `Could not update tutorial status: ${persisted.error || 'Please try again.'}` });
+    return;
+  }
+
   saveDb();
   res.json({ tutorial: tut });
 });
 
-app.delete('/api/tutor/tutorials/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+app.delete('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const tutId = String(req.params.id);
   const idx = db.tutorials.findIndex((t) => t.id === tutId && t.tutorUserId === req.user!.id);
   if (idx === -1) {
     res.status(404).json({ error: 'Tutorial not found.' });
     return;
   }
+  await deleteSupabaseRow('tutorials', tutId, req.supabaseAccessToken);
   db.tutorials.splice(idx, 1);
   saveDb();
-  void deleteSupabaseRow('tutorials', tutId, req.supabaseAccessToken);
   res.json({ ok: true });
 });
 
@@ -3006,8 +3076,10 @@ app.post('/api/admin/tutors/:profileId/status', requireAdmin, (req: AuthedReques
   res.json({ profile });
 });
 
-app.get('/api/admin/tutorials', requireAdmin, (_req, res) => {
+app.get('/api/admin/tutorials', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const list = db.tutorials.map((t) => {
     const profile = db.tutorProfiles.find((p) => p.id === t.tutorProfileId);
     return {
@@ -3019,8 +3091,10 @@ app.get('/api/admin/tutorials', requireAdmin, (_req, res) => {
   res.json({ tutorials: list });
 });
 
-app.post('/api/admin/tutorials/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/tutorials/:id/status', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshTutorialsFromSupabase(db);
   const tut = db.tutorials.find((t) => t.id === req.params.id);
   if (!tut) {
     res.status(404).json({ error: 'Tutorial not found.' });
@@ -3029,6 +3103,7 @@ app.post('/api/admin/tutorials/:id/status', requireAdmin, (req: AuthedRequest, r
   const action = safeText(req.body?.status, 20);
   const note = safeText(req.body?.note, 300);
   if (action === 'delete') {
+    await deleteSupabaseRow('tutorials', tut.id, req.supabaseAccessToken);
     db.tutorials = db.tutorials.filter((t) => t.id !== tut.id);
     addAuditLog(req.user!, 'TUTORIAL_DELETED', 'tutorial', tut.id, `Removed "${tut.title}". ${note}`);
     saveDb();
@@ -3039,9 +3114,22 @@ app.post('/api/admin/tutorials/:id/status', requireAdmin, (req: AuthedRequest, r
     res.status(400).json({ error: 'Invalid status action.' });
     return;
   }
+  const previousStatus = tut.status;
+  const previousNote = tut.adminFlagNote;
+  const previousUpdatedAt = tut.updatedAt;
   tut.status = action as Tutorial['status'];
   if (note) tut.adminFlagNote = note;
   tut.updatedAt = new Date().toISOString();
+
+  const persisted = await upsertTutorialToSupabase(tut, req.supabaseAccessToken);
+  if (!persisted.ok) {
+    tut.status = previousStatus;
+    tut.adminFlagNote = previousNote;
+    tut.updatedAt = previousUpdatedAt;
+    res.status(500).json({ error: `Could not update tutorial status: ${persisted.error || 'Please try again.'}` });
+    return;
+  }
+
   addAuditLog(req.user!, `TUTORIAL_${action.toUpperCase()}`, 'tutorial', tut.id, `"${tut.title}" set to ${action}. ${note}`);
   saveDb();
   res.json({ tutorial: tut });

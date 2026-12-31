@@ -221,10 +221,12 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           signatureUrl: p.signatureUrl || '',
         });
       }
+    } catch (err: any) {
+      toast(err?.message || 'Unable to load dashboard data right now. Please try refreshing.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, toast]);
 
   useEffect(() => {
     loadAll();

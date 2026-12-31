@@ -1255,7 +1255,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           adminFlagNote: t.admin_flag_note || undefined,
           createdAt: t.created_at,
           updatedAt: t.updated_at,
-        }))
+        })),
+        { updateIfNewer: true }
       );
     }
     if (subsRes.data) {
@@ -1278,7 +1279,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           remindersSent: s.reminders_sent || [],
           createdAt: s.created_at,
           updatedAt: s.updated_at,
-        }))
+        })),
+        { updateIfNewer: true }
       );
     }
     if (payRes.data) {
@@ -1792,6 +1794,182 @@ export async function upsertPaymentToSupabase(
   }
 }
 
+function mapRemoteTutorialRow(t: Record<string, any>): Tutorial {
+  return {
+    id: String(t.id),
+    tutorProfileId: String(t.tutor_profile_id),
+    tutorUserId: String(t.tutor_user_id),
+    title: String(t.title || ''),
+    category: String(t.category || ''),
+    educationLevel: t.education_level || undefined,
+    examTypes: Array.isArray(t.exam_types) ? t.exam_types : [],
+    subject: t.subject || undefined,
+    shortDescription: String(t.short_description || ''),
+    detailedDescription: String(t.detailed_description || ''),
+    skillsCovered: Array.isArray(t.skills_covered) ? t.skills_covered : [],
+    keywords: Array.isArray(t.keywords) ? t.keywords : [],
+    teachingMode: t.teaching_mode,
+    state: t.state || undefined,
+    lga: t.lga || undefined,
+    city: t.city || undefined,
+    location: t.location || [t.city, t.lga, t.state].filter(Boolean).join(', '),
+    status: t.status,
+    adminFlagNote: t.admin_flag_note || undefined,
+    createdAt: t.created_at,
+    updatedAt: t.updated_at,
+  };
+}
 
+/**
+ * Pulls latest tutorials (and linked approved tutor profiles + active subscriptions)
+ * from Supabase PostgreSQL so AI Studio and every Vercel serverless instance always
+ * stay in sync on both public listings and tutor dashboards.
+ */
+export async function refreshTutorialsFromSupabase(db: DatabaseSchema): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
 
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
 
+  try {
+    const [tutRes, tpRes, subRes] = await Promise.all([
+      adminClient.from('tutorials').select('*'),
+      adminClient.from('tutor_profiles').select('*'),
+      adminClient.from('subscriptions').select('*'),
+    ]);
+
+    let changed = false;
+
+    if (!tpRes.error && tpRes.data) {
+      const merged = mergeById(
+        db.tutorProfiles,
+        tpRes.data.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url || undefined,
+          phone: p.phone,
+          whatsappNumber: p.whatsapp_number,
+          state: p.state || undefined,
+          lga: p.lga || undefined,
+          city: p.city || undefined,
+          location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+          educationLevels: p.education_levels || [],
+          examTypes: p.exam_types || [],
+          expertise: p.expertise || [],
+          academicStatus: p.academic_status || undefined,
+          portfolioUrl: p.portfolio_url || undefined,
+          bio: p.bio,
+          experience: p.experience || '',
+          teachingMode: p.teaching_mode,
+          status: p.status,
+          organizationName: p.organization_name || undefined,
+          logoUrl: p.logo_url || undefined,
+          signatureUrl: p.signature_url || undefined,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+      if (merged > 0) changed = true;
+    }
+
+    if (!subRes.error && subRes.data) {
+      const merged = mergeById(
+        db.subscriptions,
+        subRes.data.map((s) => ({
+          id: s.id,
+          tutorUserId: s.tutor_user_id,
+          tutorProfileId: s.tutor_profile_id,
+          planId: s.plan_id,
+          planName: s.plan_name || '',
+          billingCycle: s.billing_cycle || 'monthly',
+          priceNgn: s.price_ngn,
+          maxTutorials: typeof s.max_tutorials === 'number' && s.max_tutorials >= 1 ? s.max_tutorials : undefined,
+          status: s.status,
+          startedAt: s.started_at,
+          expiresAt: s.expires_at,
+          lastPaymentRef: s.last_payment_ref || undefined,
+          source: s.source,
+          remindersSent: s.reminders_sent || [],
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+      if (merged > 0) changed = true;
+    }
+
+    if (!tutRes.error && tutRes.data) {
+      const remoteTutorials = tutRes.data.map(mapRemoteTutorialRow);
+      const remoteIds = new Set(remoteTutorials.map((t) => t.id));
+      const merged = mergeById(db.tutorials, remoteTutorials, { updateIfNewer: true });
+      if (merged > 0) changed = true;
+
+      // Remove stale tutorials deleted from another instance (spare brand-new writes < 30s old)
+      const nowMs = Date.now();
+      const beforeLen = db.tutorials.length;
+      db.tutorials = db.tutorials.filter((t) => {
+        if (remoteIds.has(t.id)) return true;
+        const createdMs = Date.parse(t.updatedAt || t.createdAt || '');
+        if (!Number.isNaN(createdMs) && nowMs - createdMs < 30_000) return true;
+        return false;
+      });
+      if (db.tutorials.length !== beforeLen) changed = true;
+    }
+
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persists a single tutorial immediately to Supabase PostgreSQL before responding
+ * to the client so saves never get dropped on Vercel serverless termination.
+ */
+export async function upsertTutorialToSupabase(
+  tutorial: Tutorial,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('tutorials')
+      .upsert(toTutorialRow(tutorial), { onConflict: 'id' });
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save tutorial to database.' };
+  }
+}
+
+/**
+ * Persists a newly created custom category straight to Supabase PostgreSQL.
+ */
+export async function upsertCategoryToSupabase(
+  category: Category,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('categories')
+      .upsert(toCategoryRow(category), { onConflict: 'id' });
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save category to database.' };
+  }
+}

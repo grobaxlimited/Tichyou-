@@ -65,6 +65,11 @@ function readInitialRoute(): string {
   if (routeParam && routeParam.startsWith('/')) return routeParam;
   const verifyParam = params.get('verify');
   if (verifyParam) return `/verify/${verifyParam}`;
+  const pathname = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (pathname !== '/' && pathname !== '/index.html') {
+    const query = window.location.search || '';
+    return `${pathname}${query}`;
+  }
   return '/';
 }
 

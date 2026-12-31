@@ -72,8 +72,25 @@ fs.writeFileSync(
       routes: [
         { src: '^/api(?:/.*)?$', dest: '/api/index' },
         { src: '^/sitemap\\.xml$', dest: '/api/index' },
+        {
+          src: '^/assets/.*$',
+          headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+          continue: true,
+        },
+        {
+          src: '^/(?:sw\\.js|manifest\\.webmanifest|index\\.html)?$',
+          headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' },
+          continue: true,
+        },
         { handle: 'filesystem' },
-        { src: '^/.*$', dest: '/index.html' },
+        // Never serve index.html for missing JS/CSS/font/image assets (causes blank white MIME error on refresh)
+        { src: '^/assets/.*$', status: 404 },
+        { src: '^/.*\\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest|json)$', status: 404 },
+        {
+          src: '^/.*$',
+          dest: '/index.html',
+          headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' },
+        },
       ],
     },
     null,

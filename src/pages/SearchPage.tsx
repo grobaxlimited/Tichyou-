@@ -44,9 +44,15 @@ export function SearchPage({
     initialMode === 'online' || initialMode === 'physical' ? initialMode : 'all'
   );
 
-  const [locState, setLocState] = useState(initialState || user?.state || '');
-  const [locLga, setLocLga] = useState(initialLga || (!initialState ? user?.lga || '' : ''));
-  const [locCity, setLocCity] = useState(initialCity || (!initialState ? user?.city || '' : ''));
+  const [locState, setLocState] = useState(
+    initialState || (initialScope === 'anywhere' ? '' : user?.state || '')
+  );
+  const [locLga, setLocLga] = useState(
+    initialLga || (initialState || initialScope === 'anywhere' ? '' : user?.lga || '')
+  );
+  const [locCity, setLocCity] = useState(
+    initialCity || (initialState || initialScope === 'anywhere' ? '' : user?.city || '')
+  );
   const [scope, setScope] = useState<LocationScope>(
     initialScope || (initialState ? 'state' : 'anywhere')
   );
@@ -67,6 +73,10 @@ export function SearchPage({
       setLocState(initialState);
       setLocLga(initialLga);
       setLocCity(initialCity);
+    } else if (initialScope === 'anywhere') {
+      setLocState('');
+      setLocLga('');
+      setLocCity('');
     }
     if (initialScope) {
       setScope(initialScope);

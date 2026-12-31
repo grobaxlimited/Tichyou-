@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -55,19 +55,23 @@ function getSkillIcon(name: string) {
   }
 }
 
+const HOME_TUTOR_PREVIEW_LIMIT = 3;
+
 export function HomePage() {
   const { navigate, user, authLoading } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedState, setSelectedState] = useState(user?.state || '');
   const [selectedLga, setSelectedLga] = useState(user?.lga || '');
   const [nearbyTutors, setNearbyTutors] = useState<TutorialCardView[]>([]);
+  const [totalMatching, setTotalMatching] = useState(0);
   const [loadingNearby, setLoadingNearby] = useState(true);
+  const userPickedLocationRef = useRef(false);
 
   const states = getStateNames();
   const lgas = selectedState ? getLgasForState(selectedState) : [];
 
   useEffect(() => {
-    if (user?.state && !selectedState) {
+    if (user?.state && !selectedState && !userPickedLocationRef.current) {
       setSelectedState(user.state);
       if (user.lga) setSelectedLga(user.lga);
     }
@@ -76,19 +80,31 @@ export function HomePage() {
   useEffect(() => {
     let cancelled = false;
     setLoadingNearby(true);
-    dataService.searchTutorials({
-      state: selectedState || user?.state || undefined,
-      lga: selectedLga || user?.lga || undefined,
-      city: selectedState === user?.state ? user?.city : undefined,
-      scope: 'anywhere',
-    })
+    const hasSelectedState = Boolean(selectedState.trim());
+    dataService.searchTutorials(
+      hasSelectedState
+        ? {
+            state: selectedState.trim(),
+            lga: selectedLga.trim() || undefined,
+            city: selectedState === user?.state ? user?.city : undefined,
+            scope: 'state',
+          }
+        : {
+            scope: 'anywhere',
+          }
+    )
       .then((res) => {
         if (!cancelled) {
-          setNearbyTutors((res.tutorials || []).slice(0, 6));
+          const list = res.tutorials || [];
+          setTotalMatching(typeof res.total === 'number' ? res.total : list.length);
+          setNearbyTutors(list.slice(0, HOME_TUTOR_PREVIEW_LIMIT));
         }
       })
       .catch(() => {
-        if (!cancelled) setNearbyTutors([]);
+        if (!cancelled) {
+          setNearbyTutors([]);
+          setTotalMatching(0);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingNearby(false);
@@ -96,7 +112,25 @@ export function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedState, selectedLga, user?.state, user?.lga, user?.city]);
+  }, [selectedState, selectedLga, user?.state, user?.city]);
+
+  const handleStateChange = (nextState: string) => {
+    userPickedLocationRef.current = true;
+    setSelectedState(nextState);
+    setSelectedLga('');
+  };
+
+  const handleViewAllDiscovery = () => {
+    if (selectedState.trim()) {
+      const params = new URLSearchParams();
+      params.set('state', selectedState.trim());
+      if (selectedLga.trim()) params.set('lga', selectedLga.trim());
+      params.set('scope', 'state');
+      navigate(`/search?${params.toString()}`);
+      return;
+    }
+    navigate('/search?scope=anywhere');
+  };
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,10 +184,7 @@ export function HomePage() {
                   <MapPin className="w-4 h-4 text-[#64748B] shrink-0" />
                   <select
                     value={selectedState}
-                    onChange={(e) => {
-                      setSelectedState(e.target.value);
-                      setSelectedLga('');
-                    }}
+                    onChange={(e) => handleStateChange(e.target.value)}
                     aria-label="Select State"
                     className="w-full text-sm text-[#172B4D] bg-transparent outline-none"
                   >
@@ -439,19 +470,18 @@ export function HomePage() {
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#1769E8]">Location-Aware Discovery</p>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D] mt-1">
-                {selectedState ? `Tutors in & near ${selectedLga ? `${selectedLga}, ` : ''}${selectedState}` : 'Featured Academic Tutors'}
+                {selectedState ? `Tutors in ${selectedLga ? `${selectedLga}, ` : ''}${selectedState}` : 'Featured Academic Tutors'}
               </h2>
               <p className="text-sm text-[#5A6B85] mt-1">
-                Showing tutors closest to your selected area first. Only City, LGA, and State are shown publicly.
+                {selectedState
+                  ? `Showing tutors in ${selectedState} only. Select All Nigeria to view tutors in other states.`
+                  : 'Showing a preview of tutors across Nigeria. Select a state to filter or tap View all to see everyone.'}
               </p>
             </div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <select
                 value={selectedState}
-                onChange={(e) => {
-                  setSelectedState(e.target.value);
-                  setSelectedLga('');
-                }}
+                onChange={(e) => handleStateChange(e.target.value)}
                 aria-label="Filter nearby tutors by state"
                 className="px-3.5 py-2 rounded-xl bg-white border border-[#DCE6F5] text-sm font-medium text-[#172B4D] outline-none focus:border-[#1769E8]"
               >
@@ -464,10 +494,10 @@ export function HomePage() {
               </select>
               <button
                 type="button"
-                onClick={() => navigate('/search')}
-                className="text-sm font-semibold text-[#1769E8] hover:text-[#0B47A1] whitespace-nowrap"
+                onClick={handleViewAllDiscovery}
+                className="text-sm font-semibold text-[#1769E8] hover:text-[#0B47A1] whitespace-nowrap cursor-pointer"
               >
-                View all →
+                {totalMatching > 0 ? `View all (${totalMatching}) →` : 'View all →'}
               </button>
             </div>
           </div>
@@ -480,29 +510,50 @@ export function HomePage() {
             </div>
           ) : nearbyTutors.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#DCE6F5] p-8 text-center">
-              <p className="text-base font-bold text-[#172B4D]">No tutors matched that location yet</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedState('');
-                  setSelectedLga('');
-                  navigate('/search?scope=anywhere');
-                }}
-                className="mt-4 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1]"
-              >
-                Search outside my location
-              </button>
+              <p className="text-base font-bold text-[#172B4D]">
+                {selectedState ? `No tutors in ${selectedState} yet` : 'No tutors available yet'}
+              </p>
+              <p className="text-sm text-[#5A6B85] mt-1">
+                {selectedState
+                  ? 'Switch to All Nigeria to see available tutors from other states.'
+                  : 'Check back soon as more tutors publish their profiles.'}
+              </p>
+              {selectedState && (
+                <button
+                  type="button"
+                  onClick={() => handleStateChange('')}
+                  className="mt-4 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                >
+                  Show All Nigeria
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {nearbyTutors.map((tut) => (
-                <TutorCard
-                  key={tut.id}
-                  item={tut}
-                  onViewTutor={(pid) => navigate(`/tutors/${pid}`)}
-                  onViewTutorial={(tid) => navigate(`/tutorials/${tid}`)}
-                />
-              ))}
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {nearbyTutors.map((tut) => (
+                  <TutorCard
+                    key={tut.id}
+                    item={tut}
+                    onViewTutor={(pid) => navigate(`/tutors/${pid}`)}
+                    onViewTutorial={(tid) => navigate(`/tutorials/${tid}`)}
+                  />
+                ))}
+              </div>
+              {totalMatching > nearbyTutors.length && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={handleViewAllDiscovery}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-white border border-[#BFD6FA] text-[#0B47A1] text-sm font-bold hover:bg-[#F1F6FF] cursor-pointer"
+                  >
+                    <span>
+                      View all {totalMatching} tutors{selectedState ? ` in ${selectedState}` : ''}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>

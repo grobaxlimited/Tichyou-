@@ -2,8 +2,22 @@ import type { Request, Response } from 'express';
 import { app, initializeBackend } from '../server';
 import { flushSupabaseSync } from '../server/supabaseStore';
 
+const LIGHTWEIGHT_PATHS = new Set([
+  '/api/supabase/config',
+  '/api/supabase/health',
+  '/api/storage/status',
+]);
+
 export default async function handler(req: Request, res: Response) {
-  await initializeBackend();
+  const urlPath = (req.originalUrl || req.url || '').split('?')[0];
+
+  if (!LIGHTWEIGHT_PATHS.has(urlPath)) {
+    try {
+      await initializeBackend();
+    } catch (err) {
+      console.error('Vercel backend init warning:', err);
+    }
+  }
 
   const method = (req.method || 'GET').toUpperCase();
   const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';

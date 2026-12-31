@@ -6,6 +6,7 @@ const LIGHTWEIGHT_PATHS = new Set([
   '/api/supabase/config',
   '/api/supabase/health',
   '/api/storage/status',
+  '/api/payments/status',
 ]);
 
 export default async function handler(req: Request, res: Response) {

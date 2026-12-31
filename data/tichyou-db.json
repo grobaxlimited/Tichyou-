@@ -1,0 +1,993 @@
+{
+  "users": [
+    {
+      "id": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "fullName": "Grobaax Administrator",
+      "email": "basmock@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "admin",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/0126b162-626c-4bdf-b3e0-266bea2801a0.jpg",
+      "createdAt": "2026-12-30T05:53:58.236426+00:00"
+    },
+    {
+      "id": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "fullName": "Jinadu Abdulgaffar Abdulgaffar",
+      "email": "basmockzy@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "phone": "+2348135977474",
+      "state": "Ondo",
+      "lga": "Akoko South-East",
+      "city": "Akure",
+      "location": "Akure, Akoko South-East, Ondo",
+      "createdAt": "2026-12-30T09:22:08.379746+00:00"
+    }
+  ],
+  "tutorProfiles": [
+    {
+      "id": "tprof_cbc766a5adc1e67e",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "fullName": "Grobaax Tutor",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/0126b162-626c-4bdf-b3e0-266bea2801a0.jpg",
+      "phone": "+2348135977474",
+      "whatsappNumber": "+2348135977474",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NABTEB",
+        "NECO"
+      ],
+      "expertise": [
+        "Mathematics"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Good tutor",
+      "experience": "5 years",
+      "teachingMode": "both",
+      "status": "approved",
+      "createdAt": "2026-12-30T08:28:19.724+00:00",
+      "updatedAt": "2026-12-30T12:50:56.623+00:00"
+    }
+  ],
+  "tutorApplications": [
+    {
+      "id": "tapp_2b619c357de6f3a4",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "fullName": "Grobaax Tutor",
+      "avatarUrl": "/api/uploads/71010fa0-5029-40a8-9c95-c5f5d2fa9b63.jpg",
+      "phone": "+2348135977474",
+      "whatsappNumber": "+2348135977474",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NABTEB",
+        "NECO"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Good tutor",
+      "experience": "5 years",
+      "expertise": [
+        "Mathematics"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2026-12-30T08:27:36.959+00:00",
+      "reviewedAt": "2026-12-30T08:28:19.724+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    }
+  ],
+  "tutorials": [
+    {
+      "id": "tut_8dde72d04704759c",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "title": "Mathematics Tutorial",
+      "category": "Mathematics",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "NECO",
+        "NABTEB",
+        "WAEC"
+      ],
+      "subject": "Mathematics",
+      "shortDescription": "Good tutor",
+      "detailedDescription": "Good tutor",
+      "skillsCovered": [],
+      "keywords": [],
+      "teachingMode": "both",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "status": "published",
+      "createdAt": "2026-12-30T09:13:32.449+00:00",
+      "updatedAt": "2026-12-30T09:13:32.449+00:00"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat_math",
+      "name": "Mathematics",
+      "slug": "mathematics",
+      "description": "Algebra, geometry, calculus, JAMB & WAEC prep",
+      "iconName": "calculator",
+      "isPopular": true,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "educationLevel": "secondary_school"
+    },
+    {
+      "id": "cat_design",
+      "name": "Graphic Design",
+      "slug": "graphic-design",
+      "description": "Photoshop, Canva, brand identity, visual layout",
+      "iconName": "palette",
+      "isPopular": true,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_prog",
+      "name": "Programming",
+      "slug": "programming",
+      "description": "Python, JavaScript, problem solving & automation",
+      "iconName": "code",
+      "isPopular": true,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_cook",
+      "name": "Cooking",
+      "slug": "cooking",
+      "description": "Nigerian dishes, continental cuisine & baking",
+      "iconName": "utensils",
+      "isPopular": true,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_web",
+      "name": "Web Development",
+      "slug": "web-development",
+      "description": "HTML, CSS, React, responsive websites",
+      "iconName": "globe",
+      "isPopular": true,
+      "createdAt": "2026-10-07T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_photo",
+      "name": "Photography",
+      "slug": "photography",
+      "description": "Portrait lighting, smartphone & DSLR editing",
+      "iconName": "camera",
+      "isPopular": true,
+      "createdAt": "2026-10-07T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_eng",
+      "name": "English Language",
+      "slug": "english-language",
+      "description": "Grammar, essay writing, IELTS & speaking fluency",
+      "iconName": "book",
+      "isPopular": true,
+      "createdAt": "2026-10-12T08:03:46.137Z",
+      "educationLevel": "secondary_school"
+    },
+    {
+      "id": "cat_biz",
+      "name": "Business",
+      "slug": "business",
+      "description": "Bookkeeping, strategy, sales & small business setup",
+      "iconName": "briefcase",
+      "isPopular": true,
+      "createdAt": "2026-10-12T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_fashion",
+      "name": "Fashion Design",
+      "slug": "fashion-design",
+      "description": "Pattern drafting, sewing & garment finishing",
+      "iconName": "scissors",
+      "isPopular": false,
+      "createdAt": "2026-10-17T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_music",
+      "name": "Music",
+      "slug": "music",
+      "description": "Piano, guitar, voice training & music theory",
+      "iconName": "music",
+      "isPopular": false,
+      "createdAt": "2026-10-17T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_mkt",
+      "name": "Digital Marketing",
+      "slug": "digital-marketing",
+      "description": "Social media growth, SEO, content & ads",
+      "iconName": "megaphone",
+      "isPopular": false,
+      "createdAt": "2026-10-22T08:03:46.137Z",
+      "educationLevel": "skills_vocational"
+    },
+    {
+      "id": "cat_chem",
+      "name": "Chemistry",
+      "slug": "chemistry",
+      "description": "Organic, inorganic & lab exam preparation",
+      "iconName": "flask",
+      "isPopular": false,
+      "createdAt": "2026-10-22T08:03:46.137Z",
+      "educationLevel": "secondary_school"
+    },
+    {
+      "id": "cat_phys",
+      "name": "Physics",
+      "slug": "physics",
+      "educationLevel": "secondary_school",
+      "description": "Mechanics, waves, electricity, WAEC & JAMB Physics",
+      "iconName": "book",
+      "isPopular": true,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_bio",
+      "name": "Biology",
+      "slug": "biology",
+      "educationLevel": "secondary_school",
+      "description": "Genetics, ecology, human biology & exam prep",
+      "iconName": "book",
+      "isPopular": true,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_econ",
+      "name": "Economics",
+      "slug": "economics",
+      "educationLevel": "secondary_school",
+      "description": "Micro, macro, demand & supply, WAEC/JAMB",
+      "iconName": "briefcase",
+      "isPopular": true,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_gov",
+      "name": "Government",
+      "slug": "government",
+      "educationLevel": "secondary_school",
+      "description": "Nigerian government, politics & civics",
+      "iconName": "book",
+      "isPopular": false,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_lit",
+      "name": "Literature",
+      "slug": "literature",
+      "educationLevel": "secondary_school",
+      "description": "Prose, drama, poetry & literary analysis",
+      "iconName": "book",
+      "isPopular": false,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_pri",
+      "name": "Primary School",
+      "slug": "primary-school",
+      "educationLevel": "primary_school",
+      "description": "Foundational primary subjects and Common Entrance prep",
+      "iconName": "book",
+      "isPopular": true,
+      "createdAt": "2026-11-11T08:03:46.138Z"
+    },
+    {
+      "id": "cat_9aee792900240ee4",
+      "name": "Mathematics, physic",
+      "slug": "mathematics-physic",
+      "educationLevel": "secondary_school",
+      "description": "Lessons and tutoring in Mathematics, physic",
+      "iconName": "book",
+      "isPopular": false,
+      "createdAt": "2026-12-30T08:30:55.083+00:00"
+    }
+  ],
+  "subjects": [
+    {
+      "id": "sub_pri_1",
+      "name": "Primary Mathematics",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_2",
+      "name": "English Language",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_3",
+      "name": "Basic Science",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_4",
+      "name": "Basic Technology",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_5",
+      "name": "Social Studies",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_6",
+      "name": "Civic Education",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_pri_7",
+      "name": "Reading and Writing",
+      "educationLevel": "primary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_1",
+      "name": "Mathematics",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_2",
+      "name": "English Language",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_3",
+      "name": "Physics",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_4",
+      "name": "Chemistry",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_5",
+      "name": "Biology",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_6",
+      "name": "Economics",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_7",
+      "name": "Government",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_8",
+      "name": "Literature",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_9",
+      "name": "Agricultural Science",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_sec_10",
+      "name": "Further Mathematics",
+      "educationLevel": "secondary_school",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_1",
+      "name": "Graphic Design",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_2",
+      "name": "Programming",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_3",
+      "name": "Web Development",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_4",
+      "name": "Photography",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_5",
+      "name": "Fashion Design",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_6",
+      "name": "Video Editing",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_7",
+      "name": "Digital Marketing",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_8",
+      "name": "Music",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "sub_skl_9",
+      "name": "Cooking",
+      "educationLevel": "skills_vocational",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    }
+  ],
+  "examTypes": [
+    {
+      "id": "ext_jamb",
+      "name": "JAMB / UTME",
+      "fullTitle": "JAMB / UTME Preparation",
+      "description": "Master CBT timing, past questions, and key syllabus topics.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "ext_waec",
+      "name": "WAEC",
+      "fullTitle": "WAEC Preparation",
+      "description": "SSCE theory, objectives, and practical exam coaching.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "ext_neco",
+      "name": "NECO",
+      "fullTitle": "NECO Preparation",
+      "description": "Structured revision and guided practice for NECO candidates.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "ext_nabteb",
+      "name": "NABTEB",
+      "fullTitle": "NABTEB Preparation",
+      "description": "Technical, science, and trade subject exam preparation.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "ext_common_entrance",
+      "name": "Common Entrance",
+      "fullTitle": "Common Entrance Preparation",
+      "description": "Verbal, quantitative reasoning, Maths & English for primary pupils.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    },
+    {
+      "id": "ext_bece",
+      "name": "BECE / Junior WAEC",
+      "fullTitle": "BECE / Junior WAEC Preparation",
+      "description": "Confident preparation for JSS3 Basic Education Certificate exams.",
+      "createdAt": "2026-11-01T08:03:46.138Z"
+    }
+  ],
+  "subscriptionPlans": [
+    {
+      "id": "plan_starter",
+      "name": "Starter",
+      "billingCycle": "monthly",
+      "priceNgn": 2000,
+      "durationDays": 30,
+      "maxTutorials": 5,
+      "features": [
+        "List up to 5 different tutorials in 30 days",
+        "Public tutor profile & WhatsApp link",
+        "Approve learners & mark tutoring done",
+        "Create exams & issue certificates"
+      ],
+      "isActive": true,
+      "isRecommended": false,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "updatedAt": "2026-10-02T08:03:46.137Z"
+    },
+    {
+      "id": "plan_pro",
+      "name": "Pro",
+      "billingCycle": "monthly",
+      "priceNgn": 4000,
+      "durationDays": 30,
+      "maxTutorials": 10,
+      "features": [
+        "List up to 10 different tutorials in 30 days",
+        "Public tutor profile & WhatsApp link",
+        "Approve learners & mark tutoring done",
+        "Create exams & issue certificates",
+        "Priority listing visibility"
+      ],
+      "isActive": true,
+      "isRecommended": true,
+      "createdAt": "2026-10-02T08:03:46.137Z",
+      "updatedAt": "2026-10-02T08:03:46.137Z"
+    },
+    {
+      "id": "plan_monthly",
+      "name": "Monthly",
+      "billingCycle": "monthly",
+      "priceNgn": 2000,
+      "durationDays": 30,
+      "maxTutorials": 5,
+      "features": [
+        "Publish unlimited tutorials",
+        "Public tutor profile & WhatsApp link",
+        "Connect learners & mark completions",
+        "Create exams & issue certificates"
+      ],
+      "isActive": false,
+      "isRecommended": false,
+      "createdAt": "2026-10-01T08:06:34.084+00:00",
+      "updatedAt": "2026-12-30T10:03:43.565+00:00"
+    },
+    {
+      "id": "plan_quarterly",
+      "name": "Quarterly",
+      "billingCycle": "quarterly",
+      "priceNgn": 5000,
+      "durationDays": 90,
+      "maxTutorials": 5,
+      "features": [
+        "Publish unlimited tutorials",
+        "Save ₦1,000 compared to monthly",
+        "Connect learners & mark completions",
+        "Create exams & issue certificates"
+      ],
+      "isActive": false,
+      "isRecommended": true,
+      "createdAt": "2026-10-01T08:06:34.084+00:00",
+      "updatedAt": "2026-12-30T10:03:43.565+00:00"
+    },
+    {
+      "id": "plan_annual",
+      "name": "Annual",
+      "billingCycle": "annual",
+      "priceNgn": 18000,
+      "durationDays": 365,
+      "maxTutorials": 5,
+      "features": [
+        "Publish unlimited tutorials",
+        "Save ₦6,000 every year",
+        "Connect learners & mark completions",
+        "Priority listing support"
+      ],
+      "isActive": false,
+      "isRecommended": false,
+      "createdAt": "2026-10-01T08:06:34.084+00:00",
+      "updatedAt": "2026-12-30T10:03:43.565+00:00"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "sub_89e5aa3b97c36a92",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "planId": "plan_monthly",
+      "planName": "Monthly",
+      "billingCycle": "monthly",
+      "priceNgn": 2000,
+      "status": "active",
+      "startedAt": "2026-12-30T08:30:38.297+00:00",
+      "expiresAt": "2027-01-29T08:30:38.298+00:00",
+      "lastPaymentRef": "TCH-1798619434424-5FEDF5A3",
+      "source": "sandbox",
+      "remindersSent": [],
+      "createdAt": "2026-12-30T08:30:38.297+00:00",
+      "updatedAt": "2026-12-31T08:03:53.228Z",
+      "maxTutorials": 5
+    }
+  ],
+  "payments": [
+    {
+      "id": "pay_4b6a7cd526e4255a",
+      "reference": "TCH-1798625600172-16331B18",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_starter",
+      "planName": "Starter",
+      "amountNgn": 2000,
+      "currency": "NGN",
+      "gateway": "sandbox",
+      "status": "pending",
+      "createdAt": "2026-12-30T10:13:20.173+00:00"
+    },
+    {
+      "id": "pay_12983b2147606f80",
+      "reference": "TCH-1798619434424-5FEDF5A3",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_monthly",
+      "planName": "Monthly",
+      "amountNgn": 2000,
+      "currency": "NGN",
+      "gateway": "sandbox",
+      "status": "verified",
+      "paidAt": "2026-12-30T08:30:38.297+00:00",
+      "verifiedAt": "2026-12-30T08:30:38.297+00:00",
+      "createdAt": "2026-12-30T08:30:34.424+00:00"
+    }
+  ],
+  "tutorLearnerConnections": [
+    {
+      "id": "conn_5f0c55d0a67da91c",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Grobaax Tutor",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "learnerEmail": "basmockzy@gmail.com",
+      "tutorialTitle": "General Tutoring",
+      "initiatedBy": "learner",
+      "learnerMessage": "I'm good",
+      "status": "accepted",
+      "invitedAt": "2026-12-30T09:37:08.594+00:00",
+      "respondedAt": "2026-12-30T09:39:36.283+00:00"
+    }
+  ],
+  "learningRecords": [
+    {
+      "id": "lrec_67e4b3df49868301",
+      "connectionId": "conn_5f0c55d0a67da91c",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Grobaax Tutor",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "tutorialId": "general",
+      "tutorialTitle": "General Tutoring",
+      "status": "completed",
+      "completedAt": "2026-12-30T09:39:44.888+00:00",
+      "createdAt": "2026-12-30T09:39:36.283+00:00",
+      "updatedAt": "2026-12-30T09:39:44.888+00:00"
+    }
+  ],
+  "examinations": [
+    {
+      "id": "exm_cf32c0e351ff3cb4",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Grobaax Tutor",
+      "tutorialId": "general",
+      "tutorialTitle": "General Tutoring",
+      "learningRecordId": "lrec_67e4b3df49868301",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "title": "Good exam",
+      "description": "Be guided",
+      "passMarkPercent": 50,
+      "durationMinutes": 5,
+      "maxAttempts": 1,
+      "certificateEnabled": true,
+      "questionCount": 2,
+      "totalMarks": 2,
+      "createdAt": "2026-12-30T09:43:08.188+00:00",
+      "updatedAt": "2026-12-30T09:43:08.188+00:00"
+    }
+  ],
+  "examinationQuestions": [
+    {
+      "id": "qst_b0deecd1c21b086a",
+      "examinationId": "exm_cf32c0e351ff3cb4",
+      "orderIndex": 1,
+      "type": "fill_in_gap",
+      "prompt": "What is 1",
+      "options": [],
+      "correctAnswer": "1",
+      "acceptableAnswers": [],
+      "marks": 1
+    },
+    {
+      "id": "qst_ec0f417fe9fdf04c",
+      "examinationId": "exm_cf32c0e351ff3cb4",
+      "orderIndex": 2,
+      "type": "objective",
+      "prompt": "What's is 1",
+      "options": [
+        "1",
+        "3",
+        "4",
+        "5"
+      ],
+      "correctAnswer": "1",
+      "acceptableAnswers": [],
+      "marks": 1
+    }
+  ],
+  "examinationAttempts": [
+    {
+      "id": "att_cd0ba4b9d2c50603",
+      "examinationId": "exm_cf32c0e351ff3cb4",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "attemptNumber": 1,
+      "answers": [
+        {
+          "answer": "1",
+          "questionId": "qst_b0deecd1c21b086a"
+        },
+        {
+          "answer": "1",
+          "questionId": "qst_ec0f417fe9fdf04c"
+        }
+      ],
+      "startedAt": "2026-12-30T09:43:59.256+00:00",
+      "submittedAt": "2026-12-30T09:44:21.708+00:00"
+    }
+  ],
+  "examinationResults": [
+    {
+      "id": "res_2405713cd7777b87",
+      "examinationId": "exm_cf32c0e351ff3cb4",
+      "examinationTitle": "Good exam",
+      "attemptId": "att_cd0ba4b9d2c50603",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "score": 2,
+      "maxScore": 2,
+      "percentage": 100,
+      "passed": true,
+      "attemptNumber": 1,
+      "gradedAt": "2026-12-30T09:44:21.708+00:00"
+    }
+  ],
+  "certificates": [
+    {
+      "id": "cert_01a90ee92e9a0823",
+      "certificateNumber": "TCH-2026-CB3B-E95A",
+      "type": "examination",
+      "status": "valid",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Grobaax Tutor",
+      "organizationName": "Grobaax Tutor",
+      "tutorLogoUrl": "/api/uploads/f0c08818-8b61-4370-b0e6-cc38b457bc44.png",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "tutorialTitle": "General Tutoring",
+      "certificateTitle": "Certificate of Achievement",
+      "description": "Awarded for completing \"General Tutoring\" and passing the required assessment on Grobaax.",
+      "template": "classic_blue",
+      "examinationId": "exm_cf32c0e351ff3cb4",
+      "examinationResultId": "res_2405713cd7777b87",
+      "issuedAt": "2026-12-30T09:45:55.514+00:00"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "ntf_dfe450daf20563a1",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "exam_result",
+      "title": "Jinadu Abdulgaffar Abdulgaffar completed \"Good exam\"",
+      "message": "Score: 2/2 (100%) — Passed! You can now award an examination certificate.",
+      "isRead": true,
+      "actionRoute": "/tutor/examinations",
+      "createdAt": "2026-12-30T09:44:21.708+00:00"
+    },
+    {
+      "id": "ntf_249e6b6aff0a80d6",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "exam_result",
+      "title": "Examination passed!",
+      "message": "You scored 2/2 (100%) on \"Good exam\". Status: Passed.",
+      "isRead": true,
+      "actionRoute": "/profile/exams",
+      "createdAt": "2026-12-30T09:44:21.708+00:00"
+    },
+    {
+      "id": "ntf_f845a074d97a5433",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "exam_assigned",
+      "title": "New examination assigned",
+      "message": "Grobaax Tutor assigned \"Good exam\" (2 questions) for \"General Tutoring\".",
+      "isRead": true,
+      "actionRoute": "/profile/exams",
+      "createdAt": "2026-12-30T09:43:08.188+00:00"
+    },
+    {
+      "id": "ntf_49dbc6e6bae7a75a",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Grobaax Tutor marked \"General Tutoring\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": false,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-30T09:39:44.888+00:00"
+    },
+    {
+      "id": "ntf_2f9c5f429501943e",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "certificate_awarded",
+      "title": "You received a new certificate!",
+      "message": "Grobaax Tutor awarded you \"Certificate of Achievement\" for \"General Tutoring\". Download your PDF or share the verification ID anytime.",
+      "isRead": true,
+      "actionRoute": "/profile/certificates",
+      "createdAt": "2026-12-30T09:45:55.514+00:00"
+    },
+    {
+      "id": "ntf_89f96f95911a8966",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "booking_accepted",
+      "title": "Booking request accepted!",
+      "message": "Grobaax Tutor added you as a learner for \"General Tutoring\". Your progress, exams, and certificates will appear in My Tutorials.",
+      "isRead": false,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-30T09:39:36.283+00:00"
+    },
+    {
+      "id": "ntf_b0a472a53bba3600",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "booking_request",
+      "title": "New learner booking request",
+      "message": "Jinadu Abdulgaffar Abdulgaffar requested to book \"General Tutoring\". Review and accept in My Learners to add them to your list.",
+      "isRead": true,
+      "actionRoute": "/tutor/learners",
+      "createdAt": "2026-12-30T09:37:08.594+00:00"
+    },
+    {
+      "id": "ntf_d894bbf9ab6e8c76",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "subscription_activated",
+      "title": "Subscription activated",
+      "message": "Your Monthly plan (₦2,000) is active until 1/29/2027.",
+      "isRead": true,
+      "actionRoute": "/tutor/tutorials",
+      "createdAt": "2026-12-30T08:30:38.32+00:00"
+    },
+    {
+      "id": "ntf_ae33b1ea8cfb301e",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2026-12-30T08:28:19.724+00:00"
+    },
+    {
+      "id": "ntf_945cdd7c6457f4d4",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": true,
+      "actionRoute": "/profile",
+      "createdAt": "2026-12-30T08:27:36.959+00:00"
+    }
+  ],
+  "reports": [],
+  "adminUsers": [
+    {
+      "id": "admr_supabase_primary",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "email": "basmock@gmail.com",
+      "fullName": "Grobaax Administrator",
+      "createdAt": "2026-12-31T08:06:03.963Z",
+      "source": "supabase_uid"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "aud_aeafb6eed3e3fa8e",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_2b619c357de6f3a4",
+      "details": "Grobaax Tutor marked as approved. ",
+      "createdAt": "2026-12-30T08:28:19.724+00:00"
+    },
+    {
+      "id": "aud_2a75717c0480e08e",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "ADMIN_SUPABASE_LOGIN",
+      "entityType": "admin",
+      "entityId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "details": "Authorized administrator signed in via Supabase Auth.",
+      "createdAt": "2026-12-30T08:18:49.058+00:00"
+    },
+    {
+      "id": "aud_99cb324a599e3ee7",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T09:33:57.606+00:00"
+    },
+    {
+      "id": "aud_1666e2443ae460e9",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T09:33:56.255+00:00"
+    },
+    {
+      "id": "aud_b485870991854418",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T09:33:52.808+00:00"
+    },
+    {
+      "id": "aud_714cac4fa058c294",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T09:34:19.966+00:00"
+    }
+  ],
+  "settings": {
+    "platformName": "Grobaax",
+    "slogan": "Find Your Tutor. Learn Better. Achieve More.",
+    "primaryColor": "#1769E8",
+    "deepColor": "#0B47A1",
+    "lightColor": "#60A5FA",
+    "iceColor": "#F5F8FF",
+    "supportEmail": "support@grobaax.com",
+    "allowReapplyAfterRejection": true
+  }
+}

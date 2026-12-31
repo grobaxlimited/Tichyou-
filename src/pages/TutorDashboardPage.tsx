@@ -76,6 +76,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [paystackConfigured, setPaystackConfigured] = useState(false);
+  const [sandboxAllowed, setSandboxAllowed] = useState(false);
+  const verifiedCallbackRef = React.useRef<string | null>(null);
 
   // Add/Edit tutorial form
   const [editingTutId, setEditingTutId] = useState<string | null>(null);
@@ -171,6 +173,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       setPlans(subRes.plans);
       setPayments(subRes.payments);
       setPaystackConfigured(subRes.paystackConfigured);
+      setSandboxAllowed(Boolean(subRes.sandboxAllowed));
 
       if (dashRes.profile) {
         const p: TutorProfile = dashRes.profile;
@@ -198,11 +201,12 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     loadAll();
   }, [loadAll]);
 
-  // Verify Paystack redirect callback if reference is in URL
+  // Verify Paystack redirect callback if reference or trxref is in URL
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const ref = params.get('reference');
-    if (ref && user) {
+    const ref = (params.get('reference') || params.get('trxref') || '').trim();
+    if (ref && user && verifiedCallbackRef.current !== ref) {
+      verifiedCallbackRef.current = ref;
       apiRequest('/api/subscriptions/verify', {
         method: 'POST',
         body: JSON.stringify({ reference: ref }),
@@ -214,11 +218,14 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           );
           const url = new URL(window.location.href);
           url.searchParams.delete('reference');
+          url.searchParams.delete('trxref');
           window.history.replaceState({}, '', url.toString());
           refreshMe();
           loadAll();
         })
-        .catch(() => {});
+        .catch((err: any) => {
+          toast(err?.message || 'Unable to verify your Paystack payment yet. Please click Verify Now if you completed payment.', 'error');
+        });
     }
   }, [user, refreshMe, loadAll, toast]);
 
@@ -1389,9 +1396,14 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </div>
               )}
 
-              {!paystackConfigured && (
+              {!paystackConfigured && sandboxAllowed && (
                 <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] p-4 text-xs text-[#92400E]">
-                  <strong>Sandbox Payment Mode:</strong> Live Paystack secret key (<code className="font-mono">PAYSTACK_SECRET_KEY</code>) is not yet configured on the server. You can test the full backend-verified subscription & automatic reactivation workflow safely in Sandbox Mode with no real charge.
+                  <strong>Sandbox Payment Mode:</strong> Live Paystack secret key (<code className="font-mono">PAYSTACK_SECRET_KEY</code>) is not yet configured in local development. You can test the backend-verified subscription workflow safely with no real charge.
+                </div>
+              )}
+              {!paystackConfigured && !sandboxAllowed && (
+                <div className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-4 text-xs text-[#991B1B]">
+                  <strong>Live Payment Setup Required:</strong> Online Paystack payments are temporarily unavailable until the live gateway key is enabled on the server.
                 </div>
               )}
 
@@ -1662,14 +1674,16 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <p className="text-sm text-[#4A5A73]">
                   Proceed to Paystack to complete payment securely. Your subscription activates automatically once verified by our backend.
                 </p>
-                {checkoutInfo.authorizationUrl && (
-                  <a
-                    href={checkoutInfo.authorizationUrl}
-                    className="block w-full text-center px-5 py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1]"
-                  >
-                    Pay {formatNaira(checkoutInfo.amountNgn)} on Paystack
-                  </a>
-                )}
+                {checkoutInfo.authorizationUrl &&
+                  /^https:\/\/([a-z0-9-]+\.)*paystack\.(com|co)\//i.test(checkoutInfo.authorizationUrl) && (
+                    <a
+                      href={checkoutInfo.authorizationUrl}
+                      rel="noopener noreferrer"
+                      className="block w-full text-center px-5 py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1]"
+                    >
+                      Pay {formatNaira(checkoutInfo.amountNgn)} on Paystack
+                    </a>
+                  )}
                 <button
                   type="button"
                   disabled={processingSub}

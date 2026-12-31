@@ -1618,3 +1618,59 @@ export async function refreshUserTutorStateFromSupabase(
   }
 }
 
+/**
+ * Fetches a single payment record by reference from Supabase so webhooks and
+ * verify callbacks work seamlessly across stateless Vercel serverless instances.
+ */
+export async function refreshPaymentByReferenceFromSupabase(
+  db: DatabaseSchema,
+  reference: string
+): Promise<boolean> {
+  if (!reference) return false;
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return false;
+
+  try {
+    const { data } = await adminClient
+      .from('payments')
+      .select('*')
+      .eq('reference', reference)
+      .limit(1);
+    if (!data || data.length === 0) return false;
+
+    const p = data[0];
+    const mapped = {
+      id: p.id,
+      reference: p.reference,
+      tutorUserId: p.tutor_user_id,
+      planId: p.plan_id,
+      planName: p.plan_name || '',
+      amountNgn: p.amount_ngn,
+      currency: 'NGN' as const,
+      gateway: p.gateway,
+      status: p.status,
+      authorizationUrl: p.authorization_url || undefined,
+      paidAt: p.paid_at || undefined,
+      verifiedAt: p.verified_at || undefined,
+      createdAt: p.created_at,
+    };
+
+    const existingIdx = db.payments.findIndex((item) => item.id === mapped.id || item.reference === mapped.reference);
+    if (existingIdx === -1) {
+      db.payments.unshift(mapped);
+    } else if (mapped.status === 'verified' || db.payments[existingIdx].status !== 'verified') {
+      db.payments[existingIdx] = { ...db.payments[existingIdx], ...mapped };
+    }
+
+    // Also pull the owning tutor's profile and active subscriptions so activation is fully up-to-date
+    await refreshUserTutorStateFromSupabase(db, mapped.tutorUserId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+

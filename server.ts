@@ -37,10 +37,20 @@ import {
   checkSupabaseSchemaReady,
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
+  refreshPaymentByReferenceFromSupabase,
   refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
 } from './server/supabaseStore';
+import {
+  checkPaymentRateLimit,
+  getPaystackStatus,
+  initializePaystackTransaction,
+  isSandboxPaymentsAllowed,
+  resolveSafeCallbackOrigin,
+  verifyPaystackTransaction,
+  verifyPaystackWebhookSignature,
+} from './server/paystack';
 import {
   downloadImageFromSupabaseStorage,
   ensureMediaBucket,
@@ -116,29 +126,83 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Paystack webhook needs raw body for HMAC verification
-app.post('/api/webhooks/paystack', express.raw({ type: 'application/json' }), (req: Request, res: Response) => {
-  const secret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
-  if (!secret) {
+// Paystack webhook needs raw body for strict HMAC-SHA512 verification
+app.post('/api/webhooks/paystack', express.raw({ type: 'application/json', limit: '2mb' }), async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const paystackStatus = getPaystackStatus();
+  if (!paystackStatus.configured) {
     res.status(503).json({ error: 'Paystack secret key is not configured.' });
     return;
   }
-  const signature = String(req.headers['x-paystack-signature'] || '');
-  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
-  const computed = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    res.status(400).json({ error: 'Raw webhook body is required.' });
+    return;
+  }
 
-  if (!signature || !timingSafeEqualStrings(signature, computed)) {
+  const signature = String(req.headers['x-paystack-signature'] || '');
+  if (!verifyPaystackWebhookSignature(req.body, signature)) {
     res.status(401).json({ error: 'Invalid webhook signature.' });
     return;
   }
 
   try {
-    const event = JSON.parse(rawBody.toString('utf8'));
+    const event = JSON.parse(req.body.toString('utf8')) as {
+      event?: string;
+      data?: {
+        reference?: string;
+        status?: string;
+        amount?: number;
+        currency?: string;
+        metadata?: Record<string, unknown>;
+      };
+    };
+
     if (event?.event === 'charge.success' && event?.data?.reference) {
-      const ref = String(event.data.reference);
-      const amountKobo = Number(event.data.amount || 0);
-      activateVerifiedPayment(ref, amountKobo / 100, 'paystack');
+      const ref = String(event.data.reference).trim();
+      const eventStatus = String(event.data.status || '').toLowerCase();
+      const eventCurrency = String(event.data.currency || '').toUpperCase();
+      if (eventStatus !== 'success' || eventCurrency !== 'NGN') {
+        res.status(200).json({ received: true, ignored: true });
+        return;
+      }
+
+      const db = getDb();
+      await refreshPaymentByReferenceFromSupabase(db, ref);
+      const payment = db.payments.find((p) => p.reference === ref);
+      if (!payment || payment.gateway !== 'paystack') {
+        res.status(200).json({ received: true, ignored: true });
+        return;
+      }
+
+      if (payment.status === 'verified') {
+        res.status(200).json({ received: true, duplicate: true });
+        return;
+      }
+
+      // Double-verify directly with Paystack's API before activating any subscription
+      const verified = await verifyPaystackTransaction(ref);
+      if (!verified.ok) {
+        res.status(502).json({ error: 'Unable to confirm transaction with Paystack.' });
+        return;
+      }
+      const expectedKobo = Math.round(payment.amountNgn * 100);
+      const metaUser = verified.tx.metadata?.tutorUserId;
+      const metaPlan = verified.tx.metadata?.planId;
+      if (
+        verified.tx.status !== 'success' ||
+        verified.tx.currency !== 'NGN' ||
+        verified.tx.reference !== ref ||
+        verified.tx.amountKobo < expectedKobo ||
+        (typeof metaUser === 'string' && metaUser !== payment.tutorUserId) ||
+        (typeof metaPlan === 'string' && metaPlan !== payment.planId)
+      ) {
+        res.status(400).json({ error: 'Transaction verification details did not match.' });
+        return;
+      }
+
+      activateVerifiedPayment(ref, verified.tx.amountNgn, 'paystack');
     }
+
     res.status(200).json({ received: true });
   } catch {
     res.status(400).json({ error: 'Invalid webhook payload.' });
@@ -560,13 +624,18 @@ app.post('/api/admin/supabase/sync-all', requireAdmin, async (req: AuthedRequest
 });
 
 // ---------- PUBLIC DISCOVERY ROUTES ----------
+app.get('/api/payments/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getPaystackStatus());
+});
+
 app.get('/api/meta', (_req, res) => {
   const db = getDb();
-  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+  const paystack = getPaystackStatus();
   res.json({
     settings: {
       ...db.settings,
-      paystackConfigured,
+      paystackConfigured: paystack.configured,
     },
     demoModeEnabled: false,
     demoAdminEnabled: false,
@@ -1300,23 +1369,27 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
 // ---------- SUBSCRIPTIONS & PAYSTACK ----------
 app.get('/api/subscription-plans', (_req, res) => {
   const db = getDb();
-  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+  const paystack = getPaystackStatus();
   res.json({
     plans: db.subscriptionPlans.filter((p) => p.isActive),
-    paystackConfigured,
+    paystackConfigured: paystack.configured,
+    paystackMode: paystack.mode,
+    sandboxAllowed: paystack.sandboxAllowed,
   });
 });
 
-app.get('/api/tutor/subscription', requireAuth, (req: AuthedRequest, res: Response) => {
-  runSubscriptionLifecycleSweep();
+app.get('/api/tutor/subscription', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshUserTutorStateFromSupabase(db, req.user!.id);
+  runSubscriptionLifecycleSweep();
   const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
   const activeSub = getActiveSubscription(req.user!.id);
   const history = db.subscriptions.filter((s) => s.tutorUserId === req.user!.id);
   const payments = db.payments
     .filter((p) => p.tutorUserId === req.user!.id)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  const paystackConfigured = Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim());
+  const paystack = getPaystackStatus();
 
   res.json({
     tutorProfile: profile || null,
@@ -1324,13 +1397,23 @@ app.get('/api/tutor/subscription', requireAuth, (req: AuthedRequest, res: Respon
     subscriptionHistory: history,
     payments,
     plans: db.subscriptionPlans.filter((p) => p.isActive),
-    paystackConfigured,
+    paystackConfigured: paystack.configured,
+    paystackMode: paystack.mode,
+    sandboxAllowed: paystack.sandboxAllowed,
   });
 });
 
 app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+
+  if (!checkPaymentRateLimit(`init:${user.id}`, 10, 10 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many checkout attempts. Please wait a few minutes and try again.' });
+    return;
+  }
+
+  await refreshUserTutorStateFromSupabase(db, user.id);
   const profile = db.tutorProfiles.find((p) => p.userId === user.id);
   if (!profile || profile.status !== 'approved') {
     res.status(403).json({
@@ -1341,77 +1424,69 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
 
   const planId = safeText(req.body?.planId, 80);
   const plan = db.subscriptionPlans.find((p) => p.id === planId && p.isActive);
-  if (!plan) {
+  if (!plan || !Number.isFinite(plan.priceNgn) || plan.priceNgn <= 0) {
     res.status(404).json({ error: 'Selected subscription plan not found.' });
     return;
   }
 
-  const reference = `TCH-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const paystackSecret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+  const reference = `TCH-${Date.now()}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+  const paystack = getPaystackStatus();
 
-  if (paystackSecret) {
-    try {
-      const origin = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
-      const response = await fetch('https://api.paystack.co/transaction/initialize', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${paystackSecret}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: user.email,
-          amount: Math.round(plan.priceNgn * 100),
-          currency: 'NGN',
-          reference,
-          callback_url: `${origin}/?route=/tutor/subscription&reference=${encodeURIComponent(reference)}`,
-          metadata: {
-            tutorUserId: user.id,
-            planId: plan.id,
-            planName: plan.name,
-          },
-        }),
-      });
-      const data = (await response.json()) as {
-        status?: boolean;
-        message?: string;
-        data?: { authorization_url?: string; access_code?: string; reference?: string };
-      };
-      if (!response.ok || !data?.status || !data.data?.authorization_url) {
-        res.status(502).json({ error: data?.message || 'Unable to initialize Paystack checkout.' });
-        return;
-      }
-
-      const payment: PaymentRecord = {
-        id: generateId('pay'),
-        reference,
+  if (paystack.configured) {
+    const origin = resolveSafeCallbackOrigin(req);
+    const init = await initializePaystackTransaction({
+      email: user.email,
+      amountNgn: plan.priceNgn,
+      reference,
+      callbackUrl: `${origin}/?route=/tutor/subscription&reference=${encodeURIComponent(reference)}`,
+      metadata: {
         tutorUserId: user.id,
         planId: plan.id,
         planName: plan.name,
-        amountNgn: plan.priceNgn,
-        currency: 'NGN',
-        gateway: 'paystack',
-        status: 'pending',
-        authorizationUrl: data.data.authorization_url,
-        createdAt: new Date().toISOString(),
-      };
-      db.payments.unshift(payment);
-      saveDb();
+      },
+    });
 
-      res.json({
-        mode: 'paystack',
-        reference,
-        authorizationUrl: data.data.authorization_url,
-        amountNgn: plan.priceNgn,
-        planName: plan.name,
-      });
-      return;
-    } catch {
-      res.status(502).json({ error: 'Failed to reach Paystack payment server.' });
+    if (!init.ok) {
+      res.status(502).json({ error: init.error });
       return;
     }
+
+    const payment: PaymentRecord = {
+      id: generateId('pay'),
+      reference: init.reference,
+      tutorUserId: user.id,
+      planId: plan.id,
+      planName: plan.name,
+      amountNgn: plan.priceNgn,
+      currency: 'NGN',
+      gateway: 'paystack',
+      status: 'pending',
+      authorizationUrl: init.authorizationUrl,
+      createdAt: new Date().toISOString(),
+    };
+    db.payments.unshift(payment);
+    saveDb();
+
+    res.json({
+      mode: 'paystack',
+      paystackMode: paystack.mode,
+      reference: payment.reference,
+      authorizationUrl: init.authorizationUrl,
+      amountNgn: plan.priceNgn,
+      planName: plan.name,
+    });
+    return;
   }
 
-  // Clearly labeled sandbox mode when PAYSTACK_SECRET_KEY is not configured in Secrets
+  // Never allow free sandbox subscriptions in production when Paystack key is missing
+  if (!isSandboxPaymentsAllowed()) {
+    res.status(503).json({
+      error: 'Live payment gateway is not configured yet. Please contact support or try again shortly.',
+    });
+    return;
+  }
+
+  // Local development only: clearly labeled sandbox mode when PAYSTACK_SECRET_KEY is unset
   const payment: PaymentRecord = {
     id: generateId('pay'),
     reference,
@@ -1433,59 +1508,105 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
     amountNgn: plan.priceNgn,
     planName: plan.name,
     durationDays: plan.durationDays,
-    message: 'Paystack live secret key is not set yet. Complete verification below in clearly labeled Sandbox Mode.',
+    message: 'Paystack secret key is not set locally. Complete verification below in clearly labeled Sandbox Mode.',
   });
 });
 
 app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
-  const reference = safeText(req.body?.reference, 120);
-  if (!reference) {
-    res.status(400).json({ error: 'Payment reference is required.' });
+
+  if (!checkPaymentRateLimit(`verify:${user.id}`, 20, 10 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many verification attempts. Please wait a moment and try again.' });
     return;
   }
+
+  const reference = safeText(req.body?.reference, 120);
+  if (!reference || !/^TCH-[A-Z0-9-]+$/i.test(reference)) {
+    res.status(400).json({ error: 'A valid payment reference is required.' });
+    return;
+  }
+
+  await refreshPaymentByReferenceFromSupabase(db, reference);
   const payment = db.payments.find((p) => p.reference === reference && p.tutorUserId === user.id);
   if (!payment) {
     res.status(404).json({ error: 'Payment reference not found for your account.' });
     return;
   }
 
-  const paystackSecret = (process.env.PAYSTACK_SECRET_KEY || '').trim();
-  if (payment.gateway === 'paystack' && paystackSecret) {
-    try {
-      const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-        headers: { Authorization: `Bearer ${paystackSecret}` },
-      });
-      const data = (await response.json()) as {
-        status?: boolean;
-        data?: { status?: string; amount?: number; currency?: string };
-      };
-      if (!response.ok || !data?.status || data.data?.status !== 'success') {
-        res.status(402).json({ error: 'Payment could not be verified as successful with Paystack.' });
-        return;
-      }
-      const paidAmountNgn = Number(data.data.amount || 0) / 100;
-      const result = activateVerifiedPayment(reference, paidAmountNgn, 'paystack');
-      if (!result.ok) {
-        res.status(400).json({ error: result.error });
-        return;
-      }
-      res.json({
-        ok: true,
-        user: toPublicUser(user),
-        activeSubscription: getActiveSubscription(user.id),
-        reactivatedCount: result.reactivatedCount,
-      });
-      return;
-    } catch {
-      res.status(502).json({ error: 'Unable to verify payment with Paystack.' });
-      return;
-    }
+  // Already verified (idempotent response)
+  if (payment.status === 'verified') {
+    res.json({
+      ok: true,
+      mode: payment.gateway,
+      alreadyVerified: true,
+      user: toPublicUser(user),
+      activeSubscription: getActiveSubscription(user.id),
+      reactivatedCount: 0,
+    });
+    return;
   }
 
-  // Sandbox verification strictly against server-created pending payment record
-  if (payment.gateway === 'sandbox' && !paystackSecret) {
+  const paystack = getPaystackStatus();
+  if (payment.gateway === 'paystack') {
+    if (!paystack.configured) {
+      res.status(503).json({ error: 'Paystack payment verification is temporarily unavailable.' });
+      return;
+    }
+
+    const verified = await verifyPaystackTransaction(reference);
+    if (!verified.ok) {
+      res.status(verified.statusCode || 502).json({ error: verified.error });
+      return;
+    }
+
+    const expectedKobo = Math.round(payment.amountNgn * 100);
+    const metaUser = verified.tx.metadata?.tutorUserId;
+    const metaPlan = verified.tx.metadata?.planId;
+    const emailMatches =
+      !verified.tx.customerEmail ||
+      verified.tx.customerEmail.toLowerCase() === user.email.toLowerCase();
+
+    if (verified.tx.status !== 'success') {
+      res.status(402).json({
+        error: `Payment is not completed yet (status: ${verified.tx.status || 'pending'}).`,
+      });
+      return;
+    }
+    if (
+      verified.tx.currency !== 'NGN' ||
+      verified.tx.reference !== reference ||
+      verified.tx.amountKobo < expectedKobo ||
+      !emailMatches ||
+      (typeof metaUser === 'string' && metaUser !== user.id) ||
+      (typeof metaPlan === 'string' && metaPlan !== payment.planId)
+    ) {
+      payment.status = 'failed';
+      saveDb();
+      res.status(400).json({ error: 'Verified payment details did not match this subscription order.' });
+      return;
+    }
+
+    const result = activateVerifiedPayment(reference, verified.tx.amountNgn, 'paystack');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      mode: 'paystack',
+      paystackMode: paystack.mode,
+      user: toPublicUser(user),
+      activeSubscription: getActiveSubscription(user.id),
+      reactivatedCount: result.reactivatedCount,
+    });
+    return;
+  }
+
+  // Strictly forbid sandbox verification whenever Paystack is configured or in production
+  if (payment.gateway === 'sandbox' && isSandboxPaymentsAllowed()) {
     const result = activateVerifiedPayment(reference, payment.amountNgn, 'sandbox');
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -1501,7 +1622,7 @@ app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, re
     return;
   }
 
-  res.status(400).json({ error: 'Payment gateway verification mismatch.' });
+  res.status(403).json({ error: 'Sandbox payment verification is disabled when live payments are active.' });
 });
 
 // ---------- TUTOR DASHBOARD & MANAGEMENT ----------
@@ -3191,10 +3312,11 @@ app.delete('/api/admin/exam-types/:id', requireAdmin, (req: AuthedRequest, res: 
 
 app.get('/api/admin/settings', requireAdmin, (_req, res) => {
   const db = getDb();
+  const paystack = getPaystackStatus();
   res.json({
     settings: {
       ...db.settings,
-      paystackConfigured: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
+      paystackConfigured: paystack.configured,
     },
   });
 });
@@ -3216,10 +3338,11 @@ app.put('/api/admin/settings', requireAdmin, (req: AuthedRequest, res: Response)
   }
   addAuditLog(req.user!, 'SETTINGS_UPDATED', 'settings', 'platform', 'Updated platform settings.');
   saveDb();
+  const paystack = getPaystackStatus();
   res.json({
     settings: {
       ...db.settings,
-      paystackConfigured: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
+      paystackConfigured: paystack.configured,
     },
   });
 });

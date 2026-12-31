@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { AppProvider, useApp } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { Footer, Header, MobileBottomNav, ToastContainer } from './components/Layout';
+import { Header, MobileBottomNav, ToastContainer } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { TutorialDetailPage } from './pages/TutorialDetailPage';
@@ -122,10 +122,9 @@ export default function App() {
       <AppProvider>
         <div className="min-h-screen flex flex-col bg-[#F5F8FF] text-[#172B4D]">
           <Header />
-          <div className="flex-1">
+          <div className="flex-1 pb-24 md:pb-8">
             <RouterView />
           </div>
-          <Footer />
           <MobileBottomNav />
           <PWAInstallPopup />
           <OfflineIndicator />

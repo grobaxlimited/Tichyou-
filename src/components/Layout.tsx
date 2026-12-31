@@ -479,52 +479,6 @@ export function MobileBottomNav() {
   );
 }
 
-export function Footer() {
-  const { user, authLoading, navigate, settings } = useApp();
-  return (
-    <footer className="bg-white border-t border-[#DCE6F5] mt-16 pb-20 md:pb-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div>
-          <BrandLogo size="sm" />
-          <p className="text-sm text-[#5A6B85] mt-2">
-            {settings?.slogan || 'Find Your Tutor. Learn Better. Achieve More.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-6 text-sm font-medium text-[#4A5A73]">
-          <button type="button" onClick={() => navigate('/search')} className="hover:text-[#1769E8]">
-            Find Tutors
-          </button>
-          <button type="button" onClick={() => navigate('/about')} className="hover:text-[#1769E8]">
-            About
-          </button>
-          <button type="button" onClick={() => navigate('/verify')} className="hover:text-[#1769E8]">
-            Verify Certificate
-          </button>
-          {user?.isApprovedTutor ? (
-            <button type="button" onClick={() => navigate('/tutor')} className="hover:text-[#1769E8]">
-              Tutor Dashboard
-            </button>
-          ) : user?.tutorStatus === 'pending' ? (
-            <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
-              Tutor Status
-            </button>
-          ) : !authLoading || user ? (
-            <button type="button" onClick={() => navigate('/profile/apply')} className="hover:text-[#1769E8]">
-              Become a Tutor
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <div className="border-t border-[#EEF3FC] bg-[#F5F8FF]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
-          <span>© {new Date().getFullYear()} {settings?.platformName || 'Grobaax'}. All rights reserved.</span>
-          <span>Educational tutoring &amp; exam preparation across Nigeria</span>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
 export function ToastContainer() {
   const { toasts, dismissToast } = useApp();
   if (!toasts.length) return null;

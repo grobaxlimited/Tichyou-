@@ -45,8 +45,10 @@ import {
   syncDatabaseToSupabase,
   upsertCategoryToSupabase,
   upsertPaymentToSupabase,
+  upsertProfileToSupabase,
   upsertSubscriptionPlanToSupabase,
   upsertTutorialToSupabase,
+  upsertTutorProfileToSupabase,
 } from './server/supabaseStore';
 import {
   checkPaymentRateLimit,
@@ -1107,9 +1109,16 @@ app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) =
   res.json({ user: toPublicUser(req.user!), unreadNotifications });
 });
 
-app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res: Response) => {
+app.put('/api/auth/profile', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+  await refreshUserTutorStateFromSupabase(db, user.id);
+
+  const prevUser = { ...user };
+  const tutorProfile = db.tutorProfiles.find((p) => p.userId === user.id);
+  const prevTutorProfile = tutorProfile ? { ...tutorProfile } : null;
+
   const fullName = safeText(req.body?.fullName, 120);
   const phone = safeText(req.body?.phone, 30);
   const avatarUrl = req.body?.avatarUrl;
@@ -1124,20 +1133,39 @@ app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res: Response) =>
   } else if (req.body?.location !== undefined) {
     user.location = safeText(req.body?.location, 100);
   }
+  let tutorAvatarChanged = false;
   if (avatarUrl !== undefined) {
     if (avatarUrl === '' || isValidSafeImageUrl(avatarUrl)) {
       user.avatarUrl = avatarUrl || undefined;
       // Keep tutor profile photo aligned when a user updates their account photo
-      const tutorProfile = db.tutorProfiles.find((p) => p.userId === user.id);
       if (tutorProfile) {
         tutorProfile.avatarUrl = avatarUrl || undefined;
         tutorProfile.updatedAt = new Date().toISOString();
+        tutorAvatarChanged = true;
       }
     } else {
       res.status(400).json({ error: 'Invalid avatar image URL.' });
       return;
     }
   }
+
+  const profileSave = await upsertProfileToSupabase(user, req.supabaseAccessToken);
+  if (!profileSave.ok) {
+    Object.assign(user, prevUser);
+    if (tutorProfile && prevTutorProfile) Object.assign(tutorProfile, prevTutorProfile);
+    res.status(500).json({ error: profileSave.error || 'Unable to save profile right now. Please try again.' });
+    return;
+  }
+
+  if (tutorAvatarChanged && tutorProfile) {
+    const tutorSave = await upsertTutorProfileToSupabase(tutorProfile, req.supabaseAccessToken);
+    if (!tutorSave.ok) {
+      Object.assign(tutorProfile, prevTutorProfile!);
+      res.status(500).json({ error: tutorSave.error || 'Unable to update tutor photo right now. Please try again.' });
+      return;
+    }
+  }
+
   saveDb();
   res.json({ user: toPublicUser(user) });
 });
@@ -1771,13 +1799,26 @@ app.get('/api/tutor/dashboard', requireAuth, async (req: AuthedRequest, res: Res
   });
 });
 
-app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) => {
+app.put('/api/tutor/profile', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
+  const user = req.user!;
+  await refreshUserTutorStateFromSupabase(db, user.id);
+
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id);
   if (!profile) {
     res.status(404).json({ error: 'Tutor profile not found.' });
     return;
   }
+
+  const prevProfile = {
+    ...profile,
+    expertise: [...(profile.expertise || [])],
+    examTypes: [...(profile.examTypes || [])],
+    educationLevels: [...(profile.educationLevels || [])],
+  };
+  const prevUser = { ...user };
+
   const fields: Array<keyof TutorProfile> = [
     'fullName',
     'phone',
@@ -1794,7 +1835,8 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
     if (typeof req.body?.[field] === 'string') {
       const val = safeText(req.body[field], field === 'bio' ? 1200 : 200);
       if (field === 'whatsappNumber') {
-        profile.whatsappNumber = `+${sanitizePhoneDigits(val)}`;
+        const digits = sanitizePhoneDigits(val);
+        profile.whatsappNumber = digits ? `+${digits}` : '';
       } else {
         (profile as unknown as Record<string, string>)[field] = val;
       }
@@ -1827,13 +1869,15 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
     }
     profile.portfolioUrl = pv || undefined;
   }
+  let shouldSyncUser = false;
   for (const urlField of ['avatarUrl', 'logoUrl', 'signatureUrl'] as const) {
     if (req.body?.[urlField] !== undefined) {
       const v = req.body[urlField];
       if (v === '' || isValidSafeImageUrl(v)) {
         profile[urlField] = v || undefined;
-        if (urlField === 'avatarUrl' && req.user) {
-          req.user.avatarUrl = v || undefined;
+        if (urlField === 'avatarUrl') {
+          user.avatarUrl = v || undefined;
+          shouldSyncUser = true;
         }
       } else {
         res.status(400).json({ error: `Invalid ${urlField}.` });
@@ -1841,9 +1885,38 @@ app.put('/api/tutor/profile', requireAuth, (req: AuthedRequest, res: Response) =
       }
     }
   }
+  if (typeof req.body?.fullName === 'string' && profile.fullName) {
+    user.fullName = profile.fullName;
+    shouldSyncUser = true;
+  }
+  if (typeof req.body?.phone === 'string') {
+    user.phone = profile.phone;
+    shouldSyncUser = true;
+  }
+  if (req.body?.state !== undefined || req.body?.lga !== undefined || req.body?.city !== undefined) {
+    user.state = profile.state || undefined;
+    user.lga = profile.lga || undefined;
+    user.city = profile.city || undefined;
+    user.location = profile.location;
+    shouldSyncUser = true;
+  }
+
   profile.updatedAt = new Date().toISOString();
+
+  const savedTutor = await upsertTutorProfileToSupabase(profile, req.supabaseAccessToken);
+  if (!savedTutor.ok) {
+    Object.assign(profile, prevProfile);
+    Object.assign(user, prevUser);
+    res.status(500).json({ error: savedTutor.error || 'Unable to save tutor profile right now. Please try again.' });
+    return;
+  }
+
+  if (shouldSyncUser) {
+    await upsertProfileToSupabase(user, req.supabaseAccessToken);
+  }
+
   saveDb();
-  res.json({ profile });
+  res.json({ profile, user: toPublicUser(user) });
 });
 
 app.get('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Response) => {

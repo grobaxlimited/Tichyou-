@@ -112,6 +112,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     fullName: '',
     phone: '',
     whatsappNumber: '',
+    state: '',
+    lga: '',
+    city: '',
     location: '',
     bio: '',
     experience: '',
@@ -189,32 +192,46 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         apiRequest('/api/tutor/certificates'),
         apiRequest('/api/tutor/subscription'),
       ]);
-      setProfile(dashRes.profile);
-      setActiveSub(dashRes.activeSubscription);
-      setStats(dashRes.stats);
-      setTutorials(tutRes.tutorials);
-      setTutorialLimit(tutRes.tutorialLimit ?? 0);
-      setTutorialsUsed(tutRes.tutorialsUsed ?? tutRes.tutorials.length);
-      setConnections(learnRes.connections);
-      setRecords(learnRes.records);
-      setExams(examRes.examinations);
-      setCertificates(certRes.certificates);
-      setPlans(subRes.plans);
-      setPayments(subRes.payments);
-      setPaystackConfigured(subRes.paystackConfigured);
-      setSandboxAllowed(Boolean(subRes.sandboxAllowed));
+      setProfile(dashRes?.profile || null);
+      setActiveSub(dashRes?.activeSubscription || null);
+      setStats(
+        dashRes?.stats || {
+          publishedTutorials: 0,
+          totalTutorials: 0,
+          hiddenExpiredTutorials: 0,
+          learners: 0,
+          completedTutorials: 0,
+          examinations: 0,
+          certificatesIssued: 0,
+        }
+      );
+      const nextTutorials = Array.isArray(tutRes?.tutorials) ? tutRes.tutorials : [];
+      setTutorials(nextTutorials);
+      setTutorialLimit(tutRes?.tutorialLimit ?? 0);
+      setTutorialsUsed(tutRes?.tutorialsUsed ?? nextTutorials.length);
+      setConnections(Array.isArray(learnRes?.connections) ? learnRes.connections : []);
+      setRecords(Array.isArray(learnRes?.records) ? learnRes.records : []);
+      setExams(Array.isArray(examRes?.examinations) ? examRes.examinations : []);
+      setCertificates(Array.isArray(certRes?.certificates) ? certRes.certificates : []);
+      setPlans(Array.isArray(subRes?.plans) ? subRes.plans : []);
+      setPayments(Array.isArray(subRes?.payments) ? subRes.payments : []);
+      setPaystackConfigured(Boolean(subRes?.paystackConfigured));
+      setSandboxAllowed(Boolean(subRes?.sandboxAllowed));
 
-      if (dashRes.profile) {
+      if (dashRes?.profile) {
         const p: TutorProfile = dashRes.profile;
         setProfForm({
-          fullName: p.fullName,
-          phone: p.phone,
-          whatsappNumber: p.whatsappNumber,
-          location: p.location,
-          bio: p.bio,
-          experience: p.experience,
-          expertise: p.expertise.join(', '),
-          teachingMode: p.teachingMode,
+          fullName: p.fullName || '',
+          phone: p.phone || '',
+          whatsappNumber: p.whatsappNumber || '',
+          state: p.state || '',
+          lga: p.lga || '',
+          city: p.city || '',
+          location: p.location || '',
+          bio: p.bio || '',
+          experience: p.experience || '',
+          expertise: Array.isArray(p.expertise) ? p.expertise.join(', ') : '',
+          teachingMode: p.teachingMode || 'both',
           organizationName: p.organizationName || '',
           avatarUrl: p.avatarUrl || '',
           logoUrl: p.logoUrl || '',
@@ -338,6 +355,218 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       switchTab('subscription');
     }
   }, [loading, user, profile, tab, editingTutId, activeSub, tutorialLimit, tutorialsUsed, toast, switchTab]);
+
+  // Checkout hooks kept strictly above all early returns to satisfy React Rules of Hooks
+  const closeCheckoutModal = useCallback(() => {
+    checkoutSessionRef.current += 1;
+    pollingBusyRef.current = false;
+    setCheckoutInfo(null);
+    setCopiedField(null);
+    setRemainingSeconds(null);
+    setCheckingTransfer(false);
+  }, []);
+
+  const finishVerifiedPayment = useCallback(
+    async (reference: string, reactivatedCount?: number) => {
+      if (completedRefRef.current === reference) return;
+      completedRefRef.current = reference;
+      closeCheckoutModal();
+      toast(
+        `Subscription activated!${reactivatedCount && reactivatedCount > 0 ? ` ${reactivatedCount} tutorial(s) reactivated automatically.` : ''}`,
+        'success'
+      );
+      await refreshMe();
+      await loadAll();
+    },
+    [closeCheckoutModal, toast, refreshMe, loadAll]
+  );
+
+  const requestBankTransferAccount = useCallback(async (planId: string, sessionId: number) => {
+    setCheckoutInfo((prev) =>
+      prev && prev.planId === planId
+        ? { ...prev, activeMethod: 'transfer', transferLoading: true, transferError: undefined }
+        : prev
+    );
+    try {
+      const res = await apiRequest<{
+        mode: 'paystack_transfer';
+        planId: string;
+        planName: string;
+        amountNgn: number;
+        durationDays?: number;
+        reference: string;
+        transfer: {
+          reference: string;
+          status: string;
+          displayText: string;
+          accountNumber: string;
+          accountName: string;
+          bankName: string;
+          accountExpiresAt: string;
+        };
+      }>('/api/subscriptions/bank-transfer', {
+        method: 'POST',
+        body: JSON.stringify({ planId }),
+      });
+      if (checkoutSessionRef.current !== sessionId) return;
+      setCheckoutInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              planName: res.planName,
+              amountNgn: res.amountNgn,
+              durationDays: res.durationDays,
+              reference: res.reference,
+              transferReference: res.reference,
+              transfer: res.transfer,
+              transferLoading: false,
+              transferError: undefined,
+            }
+          : prev
+      );
+    } catch (err: any) {
+      if (checkoutSessionRef.current !== sessionId) return;
+      setCheckoutInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              transferLoading: false,
+              transfer: undefined,
+              transferError:
+                err?.message ||
+                'Direct bank transfer account could not be generated right now. You can use the Pay on Paystack option instead.',
+            }
+          : prev
+      );
+    }
+  }, []);
+
+  const handleLoadHostedPaystack = useCallback(
+    async (planId: string) => {
+      const sessionId = checkoutSessionRef.current;
+      const alreadyLoaded =
+        checkoutInfo && checkoutInfo.planId === planId && Boolean(checkoutInfo.authorizationUrl);
+
+      setCheckoutInfo((prev) =>
+        prev && prev.planId === planId
+          ? {
+              ...prev,
+              activeMethod: 'hosted',
+              reference: prev.hostedReference || prev.reference,
+              hostedLoading: !alreadyLoaded,
+              hostedError: undefined,
+            }
+          : prev
+      );
+      if (alreadyLoaded) return;
+
+      try {
+        const res = await apiRequest<{
+          mode: 'paystack' | 'sandbox';
+          reference: string;
+          planName: string;
+          amountNgn: number;
+          durationDays?: number;
+          authorizationUrl?: string;
+          message?: string;
+        }>('/api/subscriptions/initialize', {
+          method: 'POST',
+          body: JSON.stringify({ planId }),
+        });
+        if (checkoutSessionRef.current !== sessionId) return;
+        setCheckoutInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                planName: res.planName,
+                amountNgn: res.amountNgn,
+                durationDays: res.durationDays,
+                reference: res.reference,
+                hostedReference: res.reference,
+                authorizationUrl: res.authorizationUrl,
+                hostedLoading: false,
+                hostedError: undefined,
+                message: res.message,
+              }
+            : prev
+        );
+      } catch (err: any) {
+        if (checkoutSessionRef.current !== sessionId) return;
+        setCheckoutInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                hostedLoading: false,
+                hostedError: err?.message || 'Could not initialize Paystack checkout page.',
+              }
+            : prev
+        );
+      }
+    },
+    [checkoutInfo]
+  );
+
+  // Live countdown timer for temporary Paystack bank transfer account
+  useEffect(() => {
+    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
+    if (!expiresAt) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const ms = new Date(expiresAt).getTime() - Date.now();
+      setRemainingSeconds(Math.max(0, Math.floor(ms / 1000)));
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [checkoutInfo?.activeMethod, checkoutInfo?.transfer?.accountExpiresAt]);
+
+  // Automatic background polling to detect incoming bank transfers without redirecting to Paystack
+  useEffect(() => {
+    const transferRef = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.reference : undefined;
+    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
+    if (!transferRef || !expiresAt) return;
+    if (new Date(expiresAt).getTime() <= Date.now()) return;
+
+    const sessionId = checkoutSessionRef.current;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      if (cancelled || pollingBusyRef.current || checkoutSessionRef.current !== sessionId) return;
+      if (completedRefRef.current === transferRef) return;
+      if (new Date(expiresAt).getTime() <= Date.now()) return;
+
+      pollingBusyRef.current = true;
+      setCheckingTransfer(true);
+      try {
+        const res = await apiRequest<{ reactivatedCount?: number }>('/api/subscriptions/verify', {
+          method: 'POST',
+          body: JSON.stringify({ reference: transferRef }),
+        });
+        if (!cancelled && checkoutSessionRef.current === sessionId) {
+          await finishVerifiedPayment(transferRef, res.reactivatedCount);
+        }
+      } catch {
+        // Payment not settled yet; stay quiet and keep checking on the next interval
+      } finally {
+        pollingBusyRef.current = false;
+        if (!cancelled) setCheckingTransfer(false);
+      }
+    };
+
+    const interval = window.setInterval(pollOnce, 6000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [
+    checkoutInfo?.activeMethod,
+    checkoutInfo?.transfer?.reference,
+    checkoutInfo?.transfer?.accountExpiresAt,
+    finishVerifiedPayment,
+  ]);
 
   if (authLoading && !user) {
     return (
@@ -491,14 +720,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     e.preventDefault();
     setSavingProf(true);
     try {
-      await apiRequest('/api/tutor/profile', {
+      const res = await apiRequest<{ profile?: TutorProfile }>('/api/tutor/profile', {
         method: 'PUT',
         body: JSON.stringify(profForm),
       });
+      if (res?.profile) {
+        setProfile(res.profile);
+      }
+      await refreshMe();
       toast('Tutor profile & certificate branding saved.', 'success');
       await loadAll();
     } catch (err: any) {
-      toast(err?.message || 'Save failed.', 'error');
+      toast(err?.message || 'Save failed. Please try again.', 'error');
     } finally {
       setSavingProf(false);
     }
@@ -549,155 +782,6 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       toast(err?.message || 'Could not update booking request.', 'error');
     }
   };
-
-  const closeCheckoutModal = useCallback(() => {
-    checkoutSessionRef.current += 1;
-    pollingBusyRef.current = false;
-    setCheckoutInfo(null);
-    setCopiedField(null);
-    setRemainingSeconds(null);
-    setCheckingTransfer(false);
-  }, []);
-
-  const finishVerifiedPayment = useCallback(
-    async (reference: string, reactivatedCount?: number) => {
-      if (completedRefRef.current === reference) return;
-      completedRefRef.current = reference;
-      closeCheckoutModal();
-      toast(
-        `Subscription activated!${reactivatedCount && reactivatedCount > 0 ? ` ${reactivatedCount} tutorial(s) reactivated automatically.` : ''}`,
-        'success'
-      );
-      await refreshMe();
-      await loadAll();
-    },
-    [closeCheckoutModal, toast, refreshMe, loadAll]
-  );
-
-  const requestBankTransferAccount = useCallback(async (planId: string, sessionId: number) => {
-    setCheckoutInfo((prev) =>
-      prev && prev.planId === planId
-        ? { ...prev, activeMethod: 'transfer', transferLoading: true, transferError: undefined }
-        : prev
-    );
-    try {
-      const res = await apiRequest<{
-        mode: 'paystack_transfer';
-        planId: string;
-        planName: string;
-        amountNgn: number;
-        durationDays?: number;
-        reference: string;
-        transfer: {
-          reference: string;
-          status: string;
-          displayText: string;
-          accountNumber: string;
-          accountName: string;
-          bankName: string;
-          accountExpiresAt: string;
-        };
-      }>('/api/subscriptions/bank-transfer', {
-        method: 'POST',
-        body: JSON.stringify({ planId }),
-      });
-      if (checkoutSessionRef.current !== sessionId) return;
-      setCheckoutInfo((prev) =>
-        prev
-          ? {
-              ...prev,
-              planName: res.planName,
-              amountNgn: res.amountNgn,
-              durationDays: res.durationDays,
-              reference: res.reference,
-              transferReference: res.reference,
-              transfer: res.transfer,
-              transferLoading: false,
-              transferError: undefined,
-            }
-          : prev
-      );
-    } catch (err: any) {
-      if (checkoutSessionRef.current !== sessionId) return;
-      setCheckoutInfo((prev) =>
-        prev
-          ? {
-              ...prev,
-              transferLoading: false,
-              transfer: undefined,
-              transferError:
-                err?.message ||
-                'Direct bank transfer account could not be generated right now. You can use the Pay on Paystack option instead.',
-            }
-          : prev
-      );
-    }
-  }, []);
-
-  const handleLoadHostedPaystack = useCallback(
-    async (planId: string) => {
-      const sessionId = checkoutSessionRef.current;
-      const alreadyLoaded =
-        checkoutInfo && checkoutInfo.planId === planId && Boolean(checkoutInfo.authorizationUrl);
-
-      setCheckoutInfo((prev) =>
-        prev && prev.planId === planId
-          ? {
-              ...prev,
-              activeMethod: 'hosted',
-              reference: prev.hostedReference || prev.reference,
-              hostedLoading: !alreadyLoaded,
-              hostedError: undefined,
-            }
-          : prev
-      );
-      if (alreadyLoaded) return;
-
-      try {
-        const res = await apiRequest<{
-          mode: 'paystack' | 'sandbox';
-          reference: string;
-          planName: string;
-          amountNgn: number;
-          durationDays?: number;
-          authorizationUrl?: string;
-          message?: string;
-        }>('/api/subscriptions/initialize', {
-          method: 'POST',
-          body: JSON.stringify({ planId }),
-        });
-        if (checkoutSessionRef.current !== sessionId) return;
-        setCheckoutInfo((prev) =>
-          prev
-            ? {
-                ...prev,
-                planName: res.planName,
-                amountNgn: res.amountNgn,
-                durationDays: res.durationDays,
-                reference: res.reference,
-                hostedReference: res.reference,
-                authorizationUrl: res.authorizationUrl,
-                hostedLoading: false,
-                hostedError: undefined,
-                message: res.message,
-              }
-            : prev
-        );
-      } catch (err: any) {
-        if (checkoutSessionRef.current !== sessionId) return;
-        setCheckoutInfo((prev) =>
-          prev
-            ? {
-                ...prev,
-                hostedLoading: false,
-                hostedError: err?.message || 'Could not initialize Paystack checkout page.',
-              }
-            : prev
-        );
-      }
-    },
-    [checkoutInfo]
-  );
 
   const handleSelectPlan = async (planId: string) => {
     const selectedPlan = plans.find((p) => p.id === planId);
@@ -790,68 +874,6 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       setProcessingSub(false);
     }
   };
-
-  // Live countdown timer for temporary Paystack bank transfer account
-  useEffect(() => {
-    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
-    if (!expiresAt) {
-      setRemainingSeconds(null);
-      return;
-    }
-
-    const updateRemaining = () => {
-      const ms = new Date(expiresAt).getTime() - Date.now();
-      setRemainingSeconds(Math.max(0, Math.floor(ms / 1000)));
-    };
-    updateRemaining();
-    const timer = window.setInterval(updateRemaining, 1000);
-    return () => window.clearInterval(timer);
-  }, [checkoutInfo?.activeMethod, checkoutInfo?.transfer?.accountExpiresAt]);
-
-  // Automatic background polling to detect incoming bank transfers without redirecting to Paystack
-  useEffect(() => {
-    const transferRef = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.reference : undefined;
-    const expiresAt = checkoutInfo?.activeMethod === 'transfer' ? checkoutInfo.transfer?.accountExpiresAt : undefined;
-    if (!transferRef || !expiresAt) return;
-    if (new Date(expiresAt).getTime() <= Date.now()) return;
-
-    const sessionId = checkoutSessionRef.current;
-    let cancelled = false;
-
-    const pollOnce = async () => {
-      if (cancelled || pollingBusyRef.current || checkoutSessionRef.current !== sessionId) return;
-      if (completedRefRef.current === transferRef) return;
-      if (new Date(expiresAt).getTime() <= Date.now()) return;
-
-      pollingBusyRef.current = true;
-      setCheckingTransfer(true);
-      try {
-        const res = await apiRequest<{ reactivatedCount?: number }>('/api/subscriptions/verify', {
-          method: 'POST',
-          body: JSON.stringify({ reference: transferRef }),
-        });
-        if (!cancelled && checkoutSessionRef.current === sessionId) {
-          await finishVerifiedPayment(transferRef, res.reactivatedCount);
-        }
-      } catch {
-        // Payment not settled yet; stay quiet and keep checking on the next interval
-      } finally {
-        pollingBusyRef.current = false;
-        if (!cancelled) setCheckingTransfer(false);
-      }
-    };
-
-    const interval = window.setInterval(pollOnce, 6000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [
-    checkoutInfo?.activeMethod,
-    checkoutInfo?.transfer?.reference,
-    checkoutInfo?.transfer?.accountExpiresAt,
-    finishVerifiedPayment,
-  ]);
 
   const formatCountdown = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60);
@@ -1325,8 +1347,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                                 examTypes: tut.examTypes || [],
                                 shortDescription: tut.shortDescription,
                                 detailedDescription: tut.detailedDescription,
-                                skillsCovered: tut.skillsCovered.join(', '),
-                                keywords: tut.keywords.join(', '),
+                                skillsCovered: Array.isArray(tut.skillsCovered) ? tut.skillsCovered.join(', ') : '',
+                                keywords: Array.isArray(tut.keywords) ? tut.keywords.join(', ') : '',
                                 teachingMode: tut.teachingMode,
                                 state: tut.state || profile?.state || '',
                                 lga: tut.lga || profile?.lga || '',
@@ -1756,7 +1778,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     </p>
 
                     <ul className="mt-5 space-y-2.5 flex-1">
-                      {plan.features.map((f) => (
+                      {(Array.isArray(plan.features) ? plan.features : []).map((f) => (
                         <li key={f} className="flex items-start gap-2 text-xs text-[#334155]">
                           <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0 mt-0.5" />
                           <span>{f}</span>
@@ -1835,13 +1857,17 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   value={profForm.avatarUrl}
                   helper="PNG, JPEG, or WebP — saves automatically as soon as it uploads."
                   onChange={async (url) => {
-                    setProfForm((p) => ({ ...p, avatarUrl: url }));
-                    await apiRequest('/api/auth/profile', {
-                      method: 'PUT',
-                      body: JSON.stringify({ avatarUrl: url }),
-                    });
-                    await refreshMe();
-                    toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
+                    try {
+                      await apiRequest('/api/auth/profile', {
+                        method: 'PUT',
+                        body: JSON.stringify({ avatarUrl: url }),
+                      });
+                      setProfForm((p) => ({ ...p, avatarUrl: url }));
+                      await refreshMe();
+                      toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
+                    } catch (err: any) {
+                      toast(err?.message || 'Unable to save profile photo. Please try again.', 'error');
+                    }
                   }}
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1864,6 +1890,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     />
                   </div>
                   <div>
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Phone Number</label>
+                    <input
+                      value={profForm.phone}
+                      onChange={(e) => setProfForm((p) => ({ ...p, phone: e.target.value }))}
+                      placeholder="e.g. 0803..."
+                      className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">WhatsApp Number</label>
                     <input
                       required
@@ -1873,20 +1908,47 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Location</label>
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Years of Experience</label>
                     <input
-                      required
-                      value={profForm.location}
-                      onChange={(e) => setProfForm((p) => ({ ...p, location: e.target.value }))}
+                      value={profForm.experience}
+                      onChange={(e) => setProfForm((p) => ({ ...p, experience: e.target.value }))}
+                      placeholder="e.g. 5 years"
                       className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                     />
                   </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Lesson Format</label>
+                    <select
+                      value={profForm.teachingMode}
+                      onChange={(e) => setProfForm((p) => ({ ...p, teachingMode: e.target.value as TeachingMode }))}
+                      className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                    >
+                      <option value="both">Online &amp; In-person</option>
+                      <option value="online">Online only</option>
+                      <option value="physical">In-person only</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#F5F8FF] border border-[#DCE6F5] space-y-2">
+                  <p className="text-xs font-bold text-[#0B47A1]">Public Tutoring Location (City, LGA, State)</p>
+                  <LocationSelector
+                    compact
+                    value={{ state: profForm.state, lga: profForm.lga, city: profForm.city }}
+                    onChange={(next) =>
+                      setProfForm((p) => ({
+                        ...p,
+                        ...next,
+                        location: [next.city, next.lga, next.state].filter(Boolean).join(', ') || p.location,
+                      }))
+                    }
+                  />
                 </div>
                 <div>
                   <label className="block text-sm font-semibold text-[#172B4D] mb-1">Areas of Expertise</label>
                   <input
                     value={profForm.expertise}
                     onChange={(e) => setProfForm((p) => ({ ...p, expertise: e.target.value }))}
+                    placeholder="Comma-separated, e.g. Mathematics, Physics, JAMB"
                     className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                   />
                 </div>

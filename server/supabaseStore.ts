@@ -1973,3 +1973,56 @@ export async function upsertCategoryToSupabase(
     return { ok: false, error: err instanceof Error ? err.message : 'Unable to save category to database.' };
   }
 }
+
+/**
+ * Persists an account profile straight to Supabase PostgreSQL before responding
+ * so profile and avatar updates are never dropped on Vercel serverless termination.
+ */
+export async function upsertProfileToSupabase(
+  user: UserEntity,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(user.id)) return { ok: true, skipped: true };
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('profiles')
+      .upsert(toProfileRow(user), { onConflict: 'id' });
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save account profile to database.' };
+  }
+}
+
+/**
+ * Persists a tutor profile straight to Supabase PostgreSQL before responding
+ * so tutor profile, location, and certificate branding edits survive across Vercel instances.
+ */
+export async function upsertTutorProfileToSupabase(
+  profile: TutorProfile,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(profile.userId)) return { ok: true, skipped: true };
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  const status = await checkSupabaseSchemaReady();
+  if (!status.tablesReady) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('tutor_profiles')
+      .upsert(toTutorProfileRow(profile), { onConflict: 'id' });
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save tutor profile to database.' };
+  }
+}
+

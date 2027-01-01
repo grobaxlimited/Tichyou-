@@ -1292,9 +1292,12 @@ app.post('/api/auth/admin/verify-session', async (req: Request, res: Response) =
 
 // ---------- NOTIFICATIONS ----------
 app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const list = db.notifications
     .filter((n) => n.userId === req.user!.id)
+    .slice()
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 60);
   res.json({ notifications: list });
 });

@@ -1092,7 +1092,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
         adminClient.from('examination_attempts').select('*'),
         adminClient.from('examination_results').select('*'),
         adminClient.from('certificates').select('*'),
-        adminClient.from('notifications').select('*'),
+        adminClient.from('notifications').select('*').order('created_at', { ascending: false }),
         adminClient.from('categories').select('*'),
         adminClient.from('subjects').select('*'),
         adminClient.from('exam_types').select('*'),
@@ -1474,6 +1474,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           createdAt: n.created_at,
         }))
       );
+      db.notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     if (reportsRes.data) {
       mergedCount += mergeById(

@@ -15,7 +15,10 @@ export function NotificationsPage() {
     setLoading(true);
     try {
       const res = await apiRequest<{ notifications: NotificationItem[] }>('/api/notifications');
-      setItems(res.notifications);
+      const sorted = [...(res.notifications || [])].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      setItems(sorted);
     } finally {
       setLoading(false);
     }

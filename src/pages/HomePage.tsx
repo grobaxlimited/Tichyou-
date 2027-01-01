@@ -535,7 +535,11 @@ export function HomePage() {
                   <TutorCard
                     key={tut.id}
                     item={tut}
-                    onViewTutor={(pid) => navigate(`/tutors/${pid}`)}
+                    onViewTutor={(pid) =>
+                      pid === 'locked' || tut.isLockedPreview
+                        ? navigate(`/tutorials/${tut.id}`)
+                        : navigate(`/tutors/${pid}`)
+                    }
                     onViewTutorial={(tid) => navigate(`/tutorials/${tid}`)}
                   />
                 ))}

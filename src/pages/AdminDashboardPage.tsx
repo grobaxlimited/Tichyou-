@@ -240,8 +240,9 @@ export function AdminDashboardPage() {
       toast('Plan name is required.', 'error');
       return;
     }
-    if (!Number.isFinite(priceNgn) || priceNgn < 100) {
-      toast('Please enter a valid price of at least ₦100.', 'error');
+    const isFreePlan = editingPlan?.id === 'plan_free';
+    if (!Number.isFinite(priceNgn) || (isFreePlan ? priceNgn < 0 : priceNgn < 100)) {
+      toast(isFreePlan ? 'Free plan price must be ₦0 or higher.' : 'Please enter a valid price of at least ₦100.', 'error');
       return;
     }
     if (!Number.isFinite(durationDays) || durationDays < 1) {
@@ -694,7 +695,9 @@ export function AdminDashboardPage() {
                       <h3 className="text-base font-bold text-[#172B4D]">{p.name}</h3>
                       <StatusText label={p.isActive ? 'Available' : 'Hidden'} tone={p.isActive ? 'blue' : 'slate'} />
                     </div>
-                    <p className="text-2xl font-extrabold font-mono text-[#1769E8] mt-1 tabular-nums">{formatNaira(p.priceNgn)}</p>
+                    <p className="text-2xl font-extrabold font-mono text-[#1769E8] mt-1 tabular-nums">
+                      {Number(p.priceNgn) <= 0 ? 'Free (₦0)' : formatNaira(p.priceNgn)}
+                    </p>
                     <p className="text-xs text-[#64748B]">
                       {p.durationDays} days · Up to {p.maxTutorials || 5} tutorials
                     </p>
@@ -1159,7 +1162,7 @@ export function AdminDashboardPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">Price (₦)</label>
-              <input required type="number" min={100} value={planForm.priceNgn} onChange={(e) => setPlanForm({ ...planForm, priceNgn: Number(e.target.value) })} className="w-full rounded-xl border border-[#CBD5E1] px-3 py-2 text-sm font-mono tabular-nums" />
+              <input required type="number" min={editingPlan?.id === 'plan_free' ? 0 : 100} value={planForm.priceNgn} onChange={(e) => setPlanForm({ ...planForm, priceNgn: Number(e.target.value) })} className="w-full rounded-xl border border-[#CBD5E1] px-3 py-2 text-sm font-mono tabular-nums" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration (days)</label>

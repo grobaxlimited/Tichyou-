@@ -159,6 +159,9 @@ export interface TutorialCardView extends Tutorial {
   tutorVerified: boolean;
   tutorAcademicStatus?: AcademicTutorStatus;
   matchTier?: 'city' | 'lga' | 'state' | 'other';
+  isPaidPlan?: boolean;
+  isLockedPreview?: boolean;
+  connectionsEnabled?: boolean;
 }
 
 export interface SubscriptionPlan {
@@ -378,4 +381,6 @@ export interface PublicTutorProfileView {
   learnerCount: number;
   certificateCount: number;
   available: boolean;
+  locked?: boolean;
+  message?: string;
 }

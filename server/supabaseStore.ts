@@ -1148,7 +1148,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           billingCycle: p.billing_cycle,
           priceNgn: p.price_ngn,
           durationDays: p.duration_days,
-          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : (p.id === 'plan_pro' ? 10 : 5),
+          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : (p.id === 'plan_pro' ? 10 : p.id === 'plan_free' ? 3 : 5),
           features: p.features || [],
           isActive: Boolean(p.is_active),
           isRecommended: Boolean(p.is_recommended),
@@ -1733,7 +1733,9 @@ export async function refreshSubscriptionPlansFromSupabase(db: DatabaseSchema): 
           ? p.max_tutorials
           : p.id === 'plan_pro'
             ? 10
-            : 5,
+            : p.id === 'plan_free'
+              ? 3
+              : 5,
       features: Array.isArray(p.features) ? p.features : [],
       isActive: Boolean(p.is_active),
       isRecommended: Boolean(p.is_recommended),
@@ -2228,7 +2230,7 @@ export async function refreshTutorBootstrapDataFromSupabase(
           billingCycle: p.billing_cycle,
           durationDays: p.duration_days,
           priceNgn: p.price_ngn,
-          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : undefined,
+          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : (p.id === 'plan_pro' ? 10 : p.id === 'plan_free' ? 3 : 5),
           description: p.description || '',
           features: Array.isArray(p.features) ? p.features : [],
           isActive: Boolean(p.is_active),

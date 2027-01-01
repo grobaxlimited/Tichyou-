@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Award, CheckCircle2, MapPin, MessageCircle, Users } from 'lucide-react';
+import { ArrowLeft, Award, CheckCircle2, Lock, MapPin, MessageCircle, Users } from 'lucide-react';
 import { useApp } from '../context/AuthContext';
 import { apiRequest, buildWhatsAppLink, formatTeachingMode } from '../lib/api';
 import type { PublicTutorProfileView } from '../types';
@@ -17,16 +17,36 @@ export function TutorProfilePublicPage({ profileId }: { profileId: string }) {
   const [data, setData] = useState<PublicTutorProfileView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState(false);
 
   useEffect(() => {
     let active = true;
     async function load() {
       setLoading(true);
+      setError('');
+      setLocked(false);
+      if (profileId === 'locked') {
+        if (active) {
+          setLocked(true);
+          setError('This tutor is currently on the Free plan. Their profile, photo, WhatsApp contact, and bookings remain hidden until they upgrade to Starter or Pro.');
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const res = await apiRequest<PublicTutorProfileView>(`/api/tutors/${encodeURIComponent(profileId)}`);
-        if (active) setData(res);
+        if (!active) return;
+        if (res.locked) {
+          setLocked(true);
+          setError(res.message || 'This tutor profile is hidden on the Free plan.');
+        } else {
+          setData(res);
+        }
       } catch (err: any) {
-        if (active) setError(err?.message || 'Tutor profile not found.');
+        if (active) {
+          if (err?.status === 403) setLocked(true);
+          setError(err?.message || 'Tutor profile not found.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -102,6 +122,30 @@ export function TutorProfilePublicPage({ profileId }: { profileId: string }) {
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
         <div className="h-64 rounded-2xl bg-white border border-[#DCE6F5] animate-pulse" />
+      </div>
+    );
+  }
+
+  if (locked) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyState
+          icon={<Lock className="w-6 h-6" />}
+          title="Tutor profile hidden"
+          description={
+            error ||
+            'This tutor is currently on the Free plan. Their name, photo, WhatsApp contact, and bookings unlock once they upgrade to Starter or Pro.'
+          }
+          action={
+            <button
+              type="button"
+              onClick={() => navigate('/search')}
+              className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+            >
+              Browse Unlocked Tutors
+            </button>
+          }
+        />
       </div>
     );
   }

@@ -653,7 +653,10 @@ app.get('/api/meta', async (_req, res) => {
     demoModeEnabled: false,
     demoAdminEnabled: false,
     categories: db.categories,
-    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    plans: db.subscriptionPlans
+      .filter((p) => p.isActive)
+      .slice()
+      .sort((a, b) => Number(a.priceNgn) - Number(b.priceNgn)),
   });
 });
 
@@ -824,6 +827,10 @@ app.get('/api/tutorials', async (req: AuthedRequest, res: Response) => {
       const rankDiff = tierRank[a.matchTier || 'other'] - tierRank[b.matchTier || 'other'];
       if (rankDiff !== 0) return rankDiff;
     }
+    // Paid tutors (Starter / Pro) always appear before Free preview listings
+    const aPaid = a.isPaidPlan ? 0 : 1;
+    const bPaid = b.isPaidPlan ? 0 : 1;
+    if (aPaid !== bPaid) return aPaid - bPaid;
     if (q) {
       const sDiff = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
       if (sDiff !== 0) return sDiff;
@@ -855,21 +862,35 @@ app.get('/api/tutorials/:id', async (req, res) => {
     return;
   }
   const profile = db.tutorProfiles.find((p) => p.id === tutorial.tutorProfileId);
-  const activeSub = getActiveSubscription(tutorial.tutorUserId);
-  const isPublic = tutorial.status === 'published' && profile?.status === 'approved' && Boolean(activeSub);
+  const isPublic = tutorial.status === 'published' && profile?.status === 'approved';
   if (!isPublic) {
     res.status(404).json({ error: 'This tutorial is currently unavailable.' });
     return;
   }
+  runSubscriptionLifecycleSweep();
   const view = buildTutorialCardView(tutorial);
-  const moreFromTutor = getPublicVisibleTutorials().filter(
-    (t) => t.tutorProfileId === tutorial.tutorProfileId && t.id !== tutorial.id
-  );
+  if (!view) {
+    res.status(404).json({ error: 'This tutorial is currently unavailable.' });
+    return;
+  }
+  const moreFromTutor = view.isPaidPlan
+    ? getPublicVisibleTutorials().filter(
+        (t) => t.isPaidPlan && t.tutorProfileId === tutorial.tutorProfileId && t.id !== tutorial.id
+      )
+    : [];
   res.json({ tutorial: view, moreFromTutor });
 });
 
 app.get('/api/tutors/:profileId', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.params.profileId === 'locked') {
+    res.status(403).json({
+      locked: true,
+      available: false,
+      error: 'This tutor profile is hidden on the Free plan. Connections and bookings open once the tutor upgrades to Starter or Pro.',
+    });
+    return;
+  }
   const db = getDb();
   await refreshTutorialsFromSupabase(db);
   const profile = db.tutorProfiles.find((p) => p.id === req.params.profileId);
@@ -884,9 +905,17 @@ app.get('/api/tutors/:profileId', async (req, res) => {
   }
   runSubscriptionLifecycleSweep();
   const activeSub = getActiveSubscription(profile.userId);
-  const tutorials = activeSub
-    ? getPublicVisibleTutorials().filter((t) => t.tutorProfileId === profile.id)
-    : [];
+  if (!activeSub) {
+    res.status(403).json({
+      locked: true,
+      available: false,
+      error: 'This tutor is currently on the Free plan. Their profile, photo, WhatsApp contact, and bookings remain hidden until they upgrade to Starter or Pro.',
+    });
+    return;
+  }
+  const tutorials = getPublicVisibleTutorials().filter(
+    (t) => t.isPaidPlan && t.tutorProfileId === profile.id
+  );
   const learnerCount = db.tutorLearnerConnections.filter(
     (c) => c.tutorProfileId === profile.id && c.status === 'accepted'
   ).length;
@@ -903,6 +932,7 @@ app.get('/api/tutors/:profileId', async (req, res) => {
     learnerCount,
     certificateCount,
     available: profile.status === 'approved' && Boolean(activeSub),
+    locked: false,
   });
 });
 
@@ -1418,7 +1448,10 @@ app.get('/api/subscription-plans', async (_req, res) => {
   await refreshSubscriptionPlansFromSupabase(db);
   const paystack = getPaystackStatus();
   res.json({
-    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    plans: db.subscriptionPlans
+      .filter((p) => p.isActive)
+      .slice()
+      .sort((a, b) => Number(a.priceNgn) - Number(b.priceNgn)),
     paystackConfigured: paystack.configured,
     paystackMode: paystack.mode,
     sandboxAllowed: paystack.sandboxAllowed,
@@ -1446,7 +1479,10 @@ app.get('/api/tutor/subscription', requireAuth, async (req: AuthedRequest, res: 
     activeSubscription: activeSub,
     subscriptionHistory: history,
     payments,
-    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    plans: db.subscriptionPlans
+      .filter((p) => p.isActive)
+      .slice()
+      .sort((a, b) => Number(a.priceNgn) - Number(b.priceNgn)),
     paystackConfigured: paystack.configured,
     paystackMode: paystack.mode,
     sandboxAllowed: paystack.sandboxAllowed,
@@ -1477,8 +1513,12 @@ app.post('/api/subscriptions/initialize', requireAuth, async (req: AuthedRequest
 
   const planId = safeText(req.body?.planId, 80);
   const plan = db.subscriptionPlans.find((p) => p.id === planId && p.isActive);
-  if (!plan || !Number.isFinite(plan.priceNgn) || plan.priceNgn <= 0) {
+  if (!plan || !Number.isFinite(plan.priceNgn)) {
     res.status(404).json({ error: 'Selected subscription plan not found.' });
+    return;
+  }
+  if (plan.priceNgn <= 0) {
+    res.status(400).json({ error: 'The Free plan is already active with no payment required.' });
     return;
   }
 
@@ -1591,8 +1631,12 @@ app.post('/api/subscriptions/bank-transfer', requireAuth, async (req: AuthedRequ
 
   const planId = safeText(req.body?.planId, 80);
   const plan = db.subscriptionPlans.find((p) => p.id === planId && p.isActive);
-  if (!plan || !Number.isFinite(plan.priceNgn) || plan.priceNgn <= 0) {
+  if (!plan || !Number.isFinite(plan.priceNgn)) {
     res.status(404).json({ error: 'Selected subscription plan not found.' });
+    return;
+  }
+  if (plan.priceNgn <= 0) {
+    res.status(400).json({ error: 'The Free plan is already active with no payment required.' });
     return;
   }
 
@@ -1826,6 +1870,8 @@ app.get('/api/tutor/bootstrap', requireAuth, async (req: AuthedRequest, res: Res
     recentTutorials: myTutorials.slice(0, 5),
     tutorials: myTutorials,
     hasActiveSubscription: Boolean(usage.activeSub),
+    isPaidPlan: usage.isPaidPlan,
+    currentPlanName: usage.planName,
     tutorialLimit: usage.limit,
     tutorialsUsed: usage.used,
     tutorialsRemaining: usage.remaining,
@@ -1833,7 +1879,10 @@ app.get('/api/tutor/bootstrap', requireAuth, async (req: AuthedRequest, res: Res
     records,
     examinations: exams,
     certificates,
-    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    plans: db.subscriptionPlans
+      .filter((p) => p.isActive)
+      .slice()
+      .sort((a, b) => Number(a.priceNgn) - Number(b.priceNgn)),
     payments,
     subscriptionHistory,
     paystackConfigured: paystack.configured,
@@ -2012,6 +2061,8 @@ app.get('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Res
   res.json({
     tutorials: list,
     hasActiveSubscription: Boolean(usage.activeSub),
+    isPaidPlan: usage.isPaidPlan,
+    currentPlanName: usage.planName,
     tutorialLimit: usage.limit,
     tutorialsUsed: usage.used,
     tutorialsRemaining: usage.remaining,
@@ -2037,17 +2088,10 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
 
   const desiredStatus = req.body?.status === 'draft' ? 'draft' : 'published';
   const usage = getTutorTutorialUsage(user.id);
-  if (!usage.activeSub) {
-    res.status(402).json({
-      code: 'SUBSCRIPTION_REQUIRED',
-      error: 'Please subscribe to a plan before adding tutorials.',
-    });
-    return;
-  }
   if (usage.used >= usage.limit) {
     res.status(403).json({
       code: 'TUTORIAL_LIMIT_REACHED',
-      error: `Your ${usage.activeSub.planName} plan allows up to ${usage.limit} tutorial${usage.limit === 1 ? '' : 's'} per period. Upgrade your plan to list more.`,
+      error: `Your ${usage.planName} plan allows up to ${usage.limit} tutorial${usage.limit === 1 ? '' : 's'}. Upgrade to Starter or Pro to list more.`,
       limit: usage.limit,
       used: usage.used,
     });
@@ -2135,7 +2179,7 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
 
   db.tutorials.unshift(tutorial);
   saveDb();
-  res.status(201).json({ tutorial });
+  res.status(201).json({ tutorial, isFreePlanPreview: !usage.isPaidPlan });
 });
 
 app.put('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
@@ -2205,17 +2249,10 @@ app.patch('/api/tutor/tutorials/:id/status', requireAuth, async (req: AuthedRequ
   const action = req.body?.status === 'published' ? 'published' : 'unpublished';
   if (action === 'published') {
     const usage = getTutorTutorialUsage(user.id);
-    if (!usage.activeSub) {
-      res.status(402).json({
-        code: 'SUBSCRIPTION_REQUIRED',
-        error: 'An active subscription is required to publish tutorials.',
-      });
-      return;
-    }
     if (tut.status !== 'published' && usage.publishedCount >= usage.limit) {
       res.status(403).json({
         code: 'TUTORIAL_LIMIT_REACHED',
-        error: `Your ${usage.activeSub.planName} plan allows up to ${usage.limit} published tutorial${usage.limit === 1 ? '' : 's'}. Upgrade your plan to publish more.`,
+        error: `Your ${usage.planName} plan allows up to ${usage.limit} published tutorial${usage.limit === 1 ? '' : 's'}. Upgrade to Starter or Pro to publish more.`,
       });
       return;
     }
@@ -2414,6 +2451,13 @@ app.post('/api/learner/connections/request', requireAuth, (req: AuthedRequest, r
   }
   if (profile.userId === learner.id) {
     res.status(400).json({ error: 'You cannot book your own tutorial.' });
+    return;
+  }
+  if (!getActiveSubscription(profile.userId)) {
+    res.status(403).json({
+      code: 'FREE_PLAN_CONNECTIONS_DISABLED',
+      error: 'This tutor is currently on the Free plan. Bookings and WhatsApp connections are unavailable until they upgrade to Starter or Pro.',
+    });
     return;
   }
 
@@ -3420,7 +3464,11 @@ app.get('/api/admin/plans', requireAdmin, async (_req, res) => {
   const db = getDb();
   res.setHeader('Cache-Control', 'no-store');
   await refreshSubscriptionPlansFromSupabase(db);
-  res.json({ plans: db.subscriptionPlans });
+  res.json({
+    plans: db.subscriptionPlans
+      .slice()
+      .sort((a, b) => Number(a.priceNgn) - Number(b.priceNgn)),
+  });
 });
 
 app.post('/api/admin/plans', requireAdmin, async (req: AuthedRequest, res: Response) => {
@@ -3486,8 +3534,13 @@ app.put('/api/admin/plans/:id', requireAdmin, async (req: AuthedRequest, res: Re
   if (['monthly', 'quarterly', 'annual'].includes(req.body?.billingCycle)) plan.billingCycle = req.body.billingCycle;
   if (req.body?.priceNgn !== undefined) {
     const parsedPrice = Number(req.body.priceNgn);
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 100) {
-      res.status(400).json({ error: 'Please enter a valid price of at least ₦100.' });
+    const isFreePlan = plan.id === 'plan_free';
+    if (!Number.isFinite(parsedPrice) || (isFreePlan ? parsedPrice < 0 : parsedPrice < 100)) {
+      res.status(400).json({
+        error: isFreePlan
+          ? 'Free plan price must be ₦0 or higher.'
+          : 'Please enter a valid price of at least ₦100.',
+      });
       return;
     }
     plan.priceNgn = Math.round(parsedPrice);
@@ -3837,8 +3890,9 @@ app.get('/sitemap.xml', (req, res) => {
     });
   }
 
-  // Live published tutorials (already filtered by approved tutor + active subscription)
-  for (const tutorial of visibleTutorials) {
+  // Live published tutorials on paid plans (exclude Free locked previews)
+  const paidVisibleTutorials = visibleTutorials.filter((t) => t.isPaidPlan);
+  for (const tutorial of paidVisibleTutorials) {
     const lastmod = (tutorial.updatedAt || tutorial.createdAt || today).slice(0, 10);
     entries.push({
       loc: `${origin}/tutorials/${encodeURIComponent(tutorial.id)}`,
@@ -3848,8 +3902,8 @@ app.get('/sitemap.xml', (req, res) => {
     });
   }
 
-  // Approved, non-suspended tutors with active subscriptions
-  const activeProfileIds = new Set(visibleTutorials.map((t) => t.tutorProfileId));
+  // Approved, non-suspended tutors with active paid subscriptions
+  const activeProfileIds = new Set(paidVisibleTutorials.map((t) => t.tutorProfileId));
   for (const profile of db.tutorProfiles) {
     if (profile.status !== 'approved') continue;
     const owner = db.users.find((u) => u.id === profile.userId);
@@ -3912,6 +3966,7 @@ export function initializeBackend(): Promise<void> {
         const hydration = await hydrateFromSupabaseIfAvailable(db);
         if (hydration.hydrated && hydration.mergedCount > 0) {
           restoreOrphanedApprovedTutorProfiles();
+          ensureStarterAndProPlans();
           saveDb({ skipSync: true });
           console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
         } else if (!hydration.hydrated && process.env.VERCEL) {

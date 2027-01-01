@@ -317,16 +317,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     [navigate]
   );
 
+  const currentPlanLabel = activeSub?.planName || 'Free';
+
   const goToAddTutorial = useCallback(
     (resetEditing = true) => {
-      if (!activeSub) {
-        toast('Please subscribe to a plan to start adding tutorials.', 'info');
-        switchTab('subscription');
-        return;
-      }
       if (resetEditing && tutorialLimit > 0 && tutorialsUsed >= tutorialLimit) {
         toast(
-          `You have reached your ${activeSub.planName} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`,
+          activeSub
+            ? `You have reached your ${currentPlanLabel} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`
+            : `You have reached your Free plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Starter or Pro to list more and unlock WhatsApp & booking connections.`,
           'info'
         );
         switchTab('subscription');
@@ -338,24 +337,23 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       }
       switchTab('add');
     },
-    [activeSub, tutorialLimit, tutorialsUsed, toast, switchTab]
+    [activeSub, currentPlanLabel, tutorialLimit, tutorialsUsed, toast, switchTab]
   );
 
-  // Redirect direct visits to /tutor/add when not subscribed or at plan limit
+  // Redirect direct visits to /tutor/add when at plan limit
   useEffect(() => {
     if (loading || !user || !profile || profile.status !== 'approved') return;
     if (tab !== 'add' || editingTutId) return;
-    if (!activeSub) {
-      toast('Please subscribe to a plan to start adding tutorials.', 'info');
-      switchTab('subscription');
-    } else if (tutorialLimit > 0 && tutorialsUsed >= tutorialLimit) {
+    if (tutorialLimit > 0 && tutorialsUsed >= tutorialLimit) {
       toast(
-        `You have reached your ${activeSub.planName} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`,
+        activeSub
+          ? `You have reached your ${currentPlanLabel} plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Pro to list up to 10 tutorials.`
+          : `You have reached your Free plan limit (${tutorialsUsed}/${tutorialLimit} tutorials). Upgrade to Starter or Pro to list more and unlock WhatsApp & booking connections.`,
         'info'
       );
       switchTab('subscription');
     }
-  }, [loading, user, profile, tab, editingTutId, activeSub, tutorialLimit, tutorialsUsed, toast, switchTab]);
+  }, [loading, user, profile, tab, editingTutId, activeSub, currentPlanLabel, tutorialLimit, tutorialsUsed, toast, switchTab]);
 
   // Checkout hooks kept strictly above all early returns to satisfy React Rules of Hooks
   const closeCheckoutModal = useCallback(() => {
@@ -702,13 +700,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         }
         toast('Tutorial updated successfully.', 'success');
       } else {
-        await apiRequest('/api/tutor/tutorials', {
+        const res = await apiRequest<{ isFreePlanPreview?: boolean }>('/api/tutor/tutorials', {
           method: 'POST',
           body: JSON.stringify({ ...tutForm, status: desiredStatus }),
         });
         toast(
           desiredStatus === 'published'
-            ? 'Tutorial published! Learners can now discover it.'
+            ? res?.isFreePlanPreview
+              ? 'Tutorial saved in Free preview mode. Upgrade to Starter or Pro to show your identity and unlock WhatsApp & booking connections.'
+              : 'Tutorial published! Learners can now discover it.'
             : 'Draft saved.',
           'success'
         );
@@ -850,6 +850,10 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const handleSelectPlan = async (planId: string) => {
     const selectedPlan = plans.find((p) => p.id === planId);
     if (!selectedPlan) return;
+    if (Number(selectedPlan.priceNgn) <= 0) {
+      toast('You can already use the Free plan to add tutorials in preview mode. Upgrade to Starter or Pro to unlock learner connections.', 'info');
+      return;
+    }
 
     const sessionId = checkoutSessionRef.current + 1;
     checkoutSessionRef.current = sessionId;
@@ -1031,28 +1035,29 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     <p className="text-base font-bold text-[#172B4D]">Your profile is approved!</p>
                     <p className="text-sm text-[#4A5A73] mt-0.5">
                       {activeSub
-                        ? `${activeSub.planName} subscription active until ${formatDate(activeSub.expiresAt)}.`
-                        : 'Subscribe whenever you are ready to publish tutorials.'}
+                        ? `${activeSub.planName} subscription active until ${formatDate(activeSub.expiresAt)}. Learners can view your full profile, book, and contact you on WhatsApp.`
+                        : `You are on the Free plan (${tutorialsUsed}/${tutorialLimit || 3} tutorials). Your tutorials show as limited previews without your identity, booking, or WhatsApp until you upgrade to Starter or Pro.`}
                     </p>
                   </div>
                 </div>
-                {!activeSub ? (
-                  <button
-                    type="button"
-                    onClick={() => switchTab('subscription')}
-                    className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
-                  >
-                    Subscribe Now
-                  </button>
-                ) : (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => goToAddTutorial(true)}
-                    className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
                   >
                     Add Tutorial
                   </button>
-                )}
+                  {!activeSub && (
+                    <button
+                      type="button"
+                      onClick={() => switchTab('subscription')}
+                      className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                    >
+                      Upgrade Plan
+                    </button>
+                  )}
+                </div>
               </div>
 
               {stats.hiddenExpiredTutorials > 0 && (
@@ -1095,9 +1100,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   {editingTutId ? 'Edit Tutorial' : 'Add Tutorial'}
                 </h1>
                 <p className="text-sm text-[#5A6B85] mt-1">
-                  {activeSub && tutorialLimit > 0
-                    ? `Using ${tutorialsUsed} of ${tutorialLimit} tutorial slots on your ${activeSub.planName} plan. You can add any subject or skill.`
-                    : 'Create and publish tutorials under your active subscription. You can add any subject or skill.'}
+                  {tutorialLimit > 0
+                    ? `Using ${tutorialsUsed} of ${tutorialLimit} tutorial slots on your ${currentPlanLabel} plan.${!activeSub ? ' On the Free plan, learners only see a locked preview with no identity, WhatsApp, or booking until you upgrade.' : ' You can add any subject or skill.'}`
+                    : 'Create and publish tutorials. You can add any subject or skill.'}
                 </p>
               </div>
 
@@ -1338,11 +1343,11 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </button>
               </div>
 
-              {activeSub && tutorialLimit > 0 && (
+              {tutorialLimit > 0 && (
                 <div className="rounded-2xl border border-[#D8E6FF] bg-[#F1F6FF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0B47A1]">
-                      <span>{activeSub.planName} Plan Allowance</span>
+                      <span>{currentPlanLabel} Plan Allowance</span>
                       <span className="tabular-nums">
                         {tutorialsUsed} / {tutorialLimit} tutorials used
                       </span>
@@ -1353,8 +1358,13 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                         style={{ width: `${Math.min(100, (tutorialsUsed / Math.max(1, tutorialLimit)) * 100)}%` }}
                       />
                     </div>
+                    {!activeSub && (
+                      <p className="text-xs text-[#4A5A73] mt-2">
+                        Preview mode: learners cannot see your identity, book lessons, or message you on WhatsApp until you upgrade to Starter or Pro.
+                      </p>
+                    )}
                   </div>
-                  {tutorialsUsed >= tutorialLimit && (
+                  {(!activeSub || tutorialsUsed >= tutorialLimit) && (
                     <button
                       type="button"
                       onClick={() => switchTab('subscription')}
@@ -1370,7 +1380,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <EmptyState
                   icon={<BookOpen className="w-6 h-6" />}
                   title="No tutorials yet"
-                  description="Subscribe to a plan first to start adding and publishing your tutorials."
+                  description="Add tutorials on the Free plan as previews, or upgrade to Starter or Pro so learners can see your profile, book, and contact you on WhatsApp."
                   action={
                     <button
                       type="button"
@@ -1394,6 +1404,12 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                             <span className="text-[#5A6B85]">{formatTeachingMode(tut.teachingMode)}</span>
                             <span aria-hidden="true" className="text-[#94A3B8]">·</span>
                             <StatusText label={st.label} tone={st.tone} />
+                            {!activeSub && tut.status === 'published' && (
+                              <>
+                                <span aria-hidden="true" className="text-[#94A3B8]">·</span>
+                                <span className="text-[#64748B] font-medium">Preview only (identity hidden)</span>
+                              </>
+                            )}
                           </div>
                           <h3 className="text-base font-bold text-[#172B4D] mt-1">{tut.title}</h3>
                           <p className="text-xs text-[#5A6B85] mt-0.5 line-clamp-1">{tut.shortDescription}</p>
@@ -1773,18 +1789,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D]">Choose a Subscription Plan</h1>
                 <p className="text-sm text-[#5A6B85] mt-1">
-                  Subscribe to start adding tutorials. Choose Starter (up to 5 tutorials in 30 days) or Pro (up to 10 tutorials in 30 days).
+                  Start on the Free plan to list preview tutorials, or upgrade to Starter or Pro so learners can see your full profile, book lessons, and connect with you on WhatsApp.
                 </p>
               </div>
 
-              {activeSub && (
+              {activeSub ? (
                 <div className="rounded-2xl bg-[#F1F6FF] border border-[#60A5FA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-[#0B47A1] flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 shrink-0" /> Active: {activeSub.planName} Plan ({formatNaira(activeSub.priceNgn)})
                     </p>
                     <p className="text-xs text-[#334155] mt-0.5">
-                      Valid until {formatDate(activeSub.expiresAt)} · Renewing early adds time onto your current expiration date.
+                      Valid until {formatDate(activeSub.expiresAt)} · Full profile, booking, and WhatsApp connections are active. Renewing early adds time onto your current expiration date.
                     </p>
                     {tutorialLimit > 0 && (
                       <div className="mt-3 max-w-sm">
@@ -1804,6 +1820,13 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     )}
                   </div>
                 </div>
+              ) : (
+                <div className="rounded-2xl bg-[#F8FAFF] border border-[#BFDBFE] p-5">
+                  <p className="text-sm font-bold text-[#0B47A1]">Current Plan: Free (Limited Preview)</p>
+                  <p className="text-xs text-[#4A5A73] mt-1 leading-relaxed">
+                    You can add tutorials on the Free plan ({tutorialsUsed} / {tutorialLimit || 3} used), but learners <strong>cannot see your name, photo, or profile</strong> and <strong>cannot book or contact you on WhatsApp</strong> until you upgrade to Starter or Pro.
+                  </p>
+                </div>
               )}
 
               {!paystackConfigured && sandboxAllowed && (
@@ -1817,57 +1840,79 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-3xl">
-                {plans.map((plan) => (
-                  <div
-                    key={plan.id}
-                    className={`rounded-2xl p-6 flex flex-col bg-white ${
-                      plan.isRecommended
-                        ? 'border-2 border-[#1769E8] shadow-sm'
-                        : 'border border-[#E2E8F0]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <h3 className="text-lg font-bold text-[#172B4D]">{plan.name}</h3>
-                      {plan.isRecommended && (
-                        <span className="text-xs font-bold text-[#1769E8]">Most Popular</span>
-                      )}
-                    </div>
-                    <p className="text-3xl font-extrabold text-[#172B4D] font-mono tabular-nums mt-1">
-                      {formatNaira(plan.priceNgn)}
-                    </p>
-                    <p className="text-xs text-[#64748B] mt-0.5">per {plan.durationDays} days</p>
-                    <p className="text-sm font-bold text-[#1769E8] mt-2">
-                      Up to {plan.maxTutorials || 5} tutorials
-                    </p>
-
-                    <ul className="mt-5 space-y-2.5 flex-1">
-                      {(Array.isArray(plan.features) ? plan.features : []).map((f) => (
-                        <li key={f} className="flex items-start gap-2 text-xs text-[#334155]">
-                          <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0 mt-0.5" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <button
-                      type="button"
-                      disabled={processingSub}
-                      onClick={() => handleSelectPlan(plan.id)}
-                      className={`mt-6 w-full py-3 rounded-xl text-sm font-bold transition-colors disabled:opacity-60 cursor-pointer ${
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {plans.map((plan) => {
+                  const isFree = Number(plan.priceNgn) <= 0 || plan.id === 'plan_free';
+                  const isCurrentFree = isFree && !activeSub;
+                  return (
+                    <div
+                      key={plan.id}
+                      className={`rounded-2xl p-6 flex flex-col ${
                         plan.isRecommended
-                          ? 'bg-[#1769E8] text-white hover:bg-[#0B47A1]'
-                          : 'bg-[#F1F6FF] text-[#0B47A1] hover:bg-[#DCEAFE]'
+                          ? 'bg-white border-2 border-[#1769E8] shadow-sm'
+                          : isFree
+                          ? 'bg-[#F8FAFF] border border-[#D8E6FF]'
+                          : 'bg-white border border-[#E2E8F0]'
                       }`}
                     >
-                      {activeSub ? `Select ${plan.name}` : `Subscribe to ${plan.name}`}
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <h3 className="text-lg font-bold text-[#172B4D]">{plan.name}</h3>
+                        {plan.isRecommended ? (
+                          <span className="text-xs font-bold text-[#1769E8]">Most Popular</span>
+                        ) : isCurrentFree ? (
+                          <span className="text-xs font-bold text-[#0B47A1]">Current Plan</span>
+                        ) : null}
+                      </div>
+                      <p className="text-3xl font-extrabold text-[#172B4D] font-mono tabular-nums mt-1">
+                        {isFree ? 'Free' : formatNaira(plan.priceNgn)}
+                      </p>
+                      <p className="text-xs text-[#64748B] mt-0.5">
+                        {isFree ? 'Always free · Preview only' : `per ${plan.durationDays} days`}
+                      </p>
+                      <p className="text-sm font-bold text-[#1769E8] mt-2">
+                        Up to {plan.maxTutorials || (isFree ? 3 : 5)} tutorials
+                      </p>
+
+                      <ul className="mt-5 space-y-2.5 flex-1">
+                        {(Array.isArray(plan.features) ? plan.features : []).map((f) => (
+                          <li key={f} className="flex items-start gap-2 text-xs text-[#334155]">
+                            <CheckCircle2
+                              className={`w-4 h-4 shrink-0 mt-0.5 ${isFree ? 'text-[#64748B]' : 'text-[#1769E8]'}`}
+                            />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {isFree ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="mt-6 w-full py-3 rounded-xl text-sm font-bold bg-[#E8F1FF] text-[#4A5A73] cursor-not-allowed"
+                        >
+                          {isCurrentFree ? 'Active Free Plan' : 'Default Free Tier'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={processingSub}
+                          onClick={() => handleSelectPlan(plan.id)}
+                          className={`mt-6 w-full py-3 rounded-xl text-sm font-bold transition-colors disabled:opacity-60 cursor-pointer ${
+                            plan.isRecommended
+                              ? 'bg-[#1769E8] text-white hover:bg-[#0B47A1]'
+                              : 'bg-[#F1F6FF] text-[#0B47A1] hover:bg-[#DCEAFE]'
+                          }`}
+                        >
+                          {activeSub ? `Select ${plan.name}` : `Upgrade to ${plan.name}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="rounded-2xl bg-[#F3F5F8] p-4 text-xs text-[#4A5A73] leading-relaxed">
-                When a subscription expires, your published tutorials are temporarily removed from search results but <strong>never deleted</strong>. Renewing automatically reactivates all eligible listings while keeping your learner records, exams, and certificates intact.
+                When a paid plan expires, your tutorials are <strong>never deleted</strong> — they switch to limited Free preview mode (your identity, WhatsApp, and booking links stay hidden) until you renew Starter or Pro.
               </div>
 
               {payments.length > 0 && (

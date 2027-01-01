@@ -122,6 +122,24 @@ function createSeedDatabase(): DatabaseSchema {
 
   const subscriptionPlans: SubscriptionPlan[] = [
     {
+      id: 'plan_free',
+      name: 'Free',
+      billingCycle: 'monthly',
+      priceNgn: 0,
+      durationDays: 30,
+      maxTutorials: 3,
+      features: [
+        'Add up to 3 tutorials (limited preview only)',
+        'Tutor identity, name & photo stay hidden',
+        'WhatsApp & booking connections disabled',
+        'Upgrade to Starter or Pro for full visibility',
+      ],
+      isActive: true,
+      isRecommended: false,
+      createdAt: daysAgo(90),
+      updatedAt: daysAgo(90),
+    },
+    {
       id: 'plan_starter',
       name: 'Starter',
       billingCycle: 'monthly',
@@ -130,9 +148,9 @@ function createSeedDatabase(): DatabaseSchema {
       maxTutorials: 5,
       features: [
         'List up to 5 different tutorials in 30 days',
-        'Public tutor profile & WhatsApp link',
-        'Approve learners & mark tutoring done',
-        'Create exams & issue certificates',
+        'Full tutorial visibility & public tutor profile',
+        'WhatsApp & booking connections unlocked',
+        'Approve learners & issue certificates',
       ],
       isActive: true,
       isRecommended: false,
@@ -148,9 +166,9 @@ function createSeedDatabase(): DatabaseSchema {
       maxTutorials: 10,
       features: [
         'List up to 10 different tutorials in 30 days',
-        'Public tutor profile & WhatsApp link',
-        'Approve learners & mark tutoring done',
-        'Create exams & issue certificates',
+        'Full tutorial visibility & public tutor profile',
+        'WhatsApp & booking connections unlocked',
+        'Approve learners, exams & certificates',
         'Priority listing visibility',
       ],
       isActive: true,
@@ -304,14 +322,50 @@ export function addAuditLog(
   }
 }
 
+export function isPaidSubscription(sub: SubscriptionRecord | null | undefined): boolean {
+  if (!sub || sub.status !== 'active') return false;
+  if (new Date(sub.expiresAt).getTime() <= Date.now()) return false;
+  return sub.planId !== 'plan_free' && Number(sub.priceNgn) > 0;
+}
+
+export function getFreePlan(): SubscriptionPlan | undefined {
+  const db = getDb();
+  return (
+    db.subscriptionPlans.find((p) => p.id === 'plan_free') ||
+    db.subscriptionPlans.find((p) => Number(p.priceNgn) === 0 && p.isActive)
+  );
+}
+
 export function getActiveSubscription(tutorUserId: string): SubscriptionRecord | null {
   const db = getDb();
   const now = Date.now();
   const subs = db.subscriptions
-    .filter((s) => s.tutorUserId === tutorUserId && s.status === 'active')
+    .filter(
+      (s) =>
+        s.tutorUserId === tutorUserId &&
+        s.status === 'active' &&
+        s.planId !== 'plan_free' &&
+        Number(s.priceNgn) > 0
+    )
     .sort((a, b) => new Date(b.expiresAt).getTime() - new Date(a.expiresAt).getTime());
   const active = subs.find((s) => new Date(s.expiresAt).getTime() > now);
   return active || null;
+}
+
+export function hasActivePaidSubscription(tutorUserId: string): boolean {
+  return Boolean(getActiveSubscription(tutorUserId));
+}
+
+export function redactContactDetails(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[link hidden]')
+    .replace(/\bwa\.me\/\S+/gi, '[link hidden]')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email hidden]')
+    .replace(/(?:\+?234[\s.-]?|0)(?:70|80|81|90|91)\d(?:[\s.-]?\d){7}\b/g, '[number hidden]')
+    .replace(/\b\d[\d\s.-]{7,}\d\b/g, '[number hidden]')
+    .replace(/@[a-zA-Z0-9_]{3,}/g, '[handle hidden]')
+    .trim();
 }
 
 export function toPublicUser(user: UserEntity): UserPublic {
@@ -366,19 +420,12 @@ export function runSubscriptionLifecycleSweep(): { expiredCount: number; reminde
       expiredCount += 1;
       dirty = true;
 
-      // Deactivate all published tutorials without deleting them
-      for (const tut of db.tutorials) {
-        if (tut.tutorUserId === sub.tutorUserId && tut.status === 'published') {
-          tut.status = 'inactive_expired';
-          tut.updatedAt = new Date().toISOString();
-        }
-      }
-
+      // Notify tutor that listings moved to Free preview mode (no identity, WhatsApp, or bookings)
       addNotification(
         sub.tutorUserId,
         'subscription_expired',
-        'Your subscription has expired',
-        `Your ${sub.planName} subscription has ended. Your published tutorials are temporarily hidden and preserved. Renew anytime to reactivate them automatically.`,
+        'Your paid plan has ended',
+        `Your ${sub.planName} subscription has ended. Your tutorials now appear in limited Free preview mode (your identity, WhatsApp, and booking links are hidden) until you renew Starter or Pro.`,
         '/tutor/subscription'
       );
       continue;
@@ -417,6 +464,54 @@ export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {
   const user = db.users.find((u) => u.id === profile.userId);
   if (user && user.status === 'suspended') return null;
 
+  const isPaid = hasActivePaidSubscription(tut.tutorUserId);
+
+  if (!isPaid) {
+    const safeState = tut.state || profile.state || '';
+    const teaserRaw = redactContactDetails(tut.shortDescription || '');
+    const teaser = teaserRaw.length > 120 ? `${teaserRaw.slice(0, 117).trim()}...` : teaserRaw;
+    return {
+      id: tut.id,
+      tutorProfileId: 'locked',
+      tutorUserId: '',
+      title: redactContactDetails(tut.title),
+      category: tut.category,
+      educationLevel: tut.educationLevel,
+      examTypes: tut.examTypes,
+      subject: tut.subject,
+      shortDescription: teaser,
+      detailedDescription: '',
+      skillsCovered: (tut.skillsCovered || []).slice(0, 2).map(redactContactDetails),
+      keywords: (tut.keywords || []).map(redactContactDetails),
+      teachingMode: tut.teachingMode,
+      state: safeState || undefined,
+      lga: undefined,
+      city: undefined,
+      location: safeState || 'Nigeria',
+      status: tut.status,
+      createdAt: tut.createdAt,
+      updatedAt: tut.updatedAt,
+      tutorName: 'Tutor (Identity Hidden)',
+      tutorAvatarUrl: undefined,
+      tutorLocation: safeState || 'Nigeria',
+      tutorState: safeState || undefined,
+      tutorLga: undefined,
+      tutorCity: undefined,
+      tutorWhatsappNumber: '',
+      tutorTeachingMode: tut.teachingMode,
+      tutorBio: '',
+      tutorExpertise: [],
+      tutorExperience: '',
+      tutorOrganizationName: undefined,
+      tutorLogoUrl: undefined,
+      tutorVerified: false,
+      tutorAcademicStatus: undefined,
+      isPaidPlan: false,
+      isLockedPreview: true,
+      connectionsEnabled: false,
+    };
+  }
+
   return {
     ...tut,
     tutorName: profile.fullName,
@@ -434,6 +529,9 @@ export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {
     tutorLogoUrl: profile.logoUrl,
     tutorVerified: profile.status === 'approved',
     tutorAcademicStatus: profile.academicStatus,
+    isPaidPlan: true,
+    isLockedPreview: false,
+    connectionsEnabled: true,
   };
 }
 
@@ -444,13 +542,16 @@ export function getPublicVisibleTutorials(): TutorialCardView[] {
   for (const tut of db.tutorials) {
     if (tut.status !== 'published') continue;
     const profile = db.tutorProfiles.find((p) => p.id === tut.tutorProfileId);
-    if (!profile || profile.status !== 'approved') continue; // Suspension overrides active subscription
-    const activeSub = getActiveSubscription(tut.tutorUserId);
-    if (!activeSub) continue;
+    if (!profile || profile.status !== 'approved') continue; // Suspension overrides all plans
     const view = buildTutorialCardView(tut);
     if (view) results.push(view);
   }
-  return results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return results.sort((a, b) => {
+    const aPaid = a.isPaidPlan ? 0 : 1;
+    const bPaid = b.isPaidPlan ? 0 : 1;
+    if (aPaid !== bPaid) return aPaid - bPaid;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
 }
 
 export function reactivateEligibleTutorTutorials(tutorUserId: string): number {
@@ -736,6 +837,29 @@ export function ensureStarterAndProPlans(): void {
   const seedIso = '2025-01-01T00:00:00.000Z';
   let dirty = false;
 
+  const hasFree = db.subscriptionPlans.some((p) => p.id === 'plan_free');
+  if (!hasFree) {
+    db.subscriptionPlans.unshift({
+      id: 'plan_free',
+      name: 'Free',
+      billingCycle: 'monthly',
+      priceNgn: 0,
+      durationDays: 30,
+      maxTutorials: 3,
+      features: [
+        'Add up to 3 tutorials (limited preview only)',
+        'Tutor identity, name & photo stay hidden',
+        'WhatsApp & booking connections disabled',
+        'Upgrade to Starter or Pro for full visibility',
+      ],
+      isActive: true,
+      isRecommended: false,
+      createdAt: seedIso,
+      updatedAt: seedIso,
+    });
+    dirty = true;
+  }
+
   const hasStarter = db.subscriptionPlans.some((p) => p.id === 'plan_starter');
   if (!hasStarter) {
     db.subscriptionPlans.push({
@@ -797,7 +921,7 @@ export function ensureStarterAndProPlans(): void {
         dirty = true;
       }
     } else if (plan.maxTutorials === undefined || plan.maxTutorials < 1) {
-      plan.maxTutorials = plan.id === 'plan_pro' ? 10 : 5;
+      plan.maxTutorials = plan.id === 'plan_pro' ? 10 : plan.id === 'plan_free' ? 3 : 5;
       plan.updatedAt = nowIso;
       dirty = true;
     }
@@ -807,7 +931,7 @@ export function ensureStarterAndProPlans(): void {
   for (const sub of db.subscriptions) {
     if (!sub.maxTutorials) {
       const plan = db.subscriptionPlans.find((p) => p.id === sub.planId);
-      sub.maxTutorials = plan?.maxTutorials || (sub.planId === 'plan_pro' ? 10 : 5);
+      sub.maxTutorials = plan?.maxTutorials || (sub.planId === 'plan_pro' ? 10 : sub.planId === 'plan_free' ? 3 : 5);
       sub.updatedAt = nowIso;
       dirty = true;
     }
@@ -819,23 +943,28 @@ export function ensureStarterAndProPlans(): void {
 }
 
 export function getTutorTutorialUsage(userId: string): {
-  activeSub: SubscriptionRecord | undefined;
+  activeSub: SubscriptionRecord | null;
+  isPaidPlan: boolean;
+  planName: string;
   limit: number;
   used: number;
   publishedCount: number;
   remaining: number;
 } {
   const db = getDb();
-  const activeSub = db.subscriptions.find(
-    (s) => s.tutorUserId === userId && s.status === 'active' && new Date(s.expiresAt).getTime() > Date.now()
-  );
-  const plan = activeSub ? db.subscriptionPlans.find((p) => p.id === activeSub.planId) : undefined;
-  const limit = activeSub ? Math.max(1, activeSub.maxTutorials || plan?.maxTutorials || 5) : 0;
+  const activeSub = getActiveSubscription(userId);
+  const freePlan = getFreePlan();
+  const paidPlan = activeSub ? db.subscriptionPlans.find((p) => p.id === activeSub.planId) : undefined;
+  const isPaidPlan = Boolean(activeSub);
+  const planName = activeSub ? activeSub.planName : freePlan?.name || 'Free';
+  const limit = activeSub
+    ? Math.max(1, activeSub.maxTutorials || paidPlan?.maxTutorials || 5)
+    : Math.max(1, freePlan?.maxTutorials || 3);
   const myTutorials = db.tutorials.filter((t) => t.tutorUserId === userId && t.status !== 'suspended');
   const used = myTutorials.length;
   const publishedCount = myTutorials.filter((t) => t.status === 'published').length;
   const remaining = Math.max(0, limit - used);
-  return { activeSub, limit, used, publishedCount, remaining };
+  return { activeSub, isPaidPlan, planName, limit, used, publishedCount, remaining };
 }
 
 /**

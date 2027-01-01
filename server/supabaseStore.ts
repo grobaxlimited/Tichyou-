@@ -1184,9 +1184,9 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
       );
     }
     if (profilesRes.data) {
-      mergedCount += mergeById(
-        db.users,
-        profilesRes.data.map((u) => ({
+      const localUsersById = new Map(db.users.map((item) => [item.id, item]));
+      for (const u of profilesRes.data) {
+        const mapped: UserEntity = {
           id: u.id,
           fullName: u.full_name,
           email: u.email,
@@ -1200,8 +1200,24 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           city: u.city || undefined,
           location: u.location || undefined,
           createdAt: u.created_at,
-        }))
-      );
+        };
+        const existing = localUsersById.get(mapped.id);
+        if (!existing) {
+          db.users.push(mapped);
+          localUsersById.set(mapped.id, mapped);
+          mergedCount += 1;
+        } else {
+          let dirty = false;
+          if (existing.avatarUrl !== mapped.avatarUrl) { existing.avatarUrl = mapped.avatarUrl; dirty = true; }
+          if (mapped.fullName && existing.fullName !== mapped.fullName) { existing.fullName = mapped.fullName; dirty = true; }
+          if (existing.phone !== mapped.phone) { existing.phone = mapped.phone; dirty = true; }
+          if (existing.state !== mapped.state) { existing.state = mapped.state; dirty = true; }
+          if (existing.lga !== mapped.lga) { existing.lga = mapped.lga; dirty = true; }
+          if (existing.city !== mapped.city) { existing.city = mapped.city; dirty = true; }
+          if (existing.location !== mapped.location) { existing.location = mapped.location; dirty = true; }
+          if (dirty) mergedCount += 1;
+        }
+      }
     }
     if (appsRes.data) {
       mergedCount += mergeById(
@@ -1584,13 +1600,45 @@ export async function refreshUserTutorStateFromSupabase(
   if (!status.tablesReady) return false;
 
   try {
-    const [appsRes, tutorProfilesRes, subsRes] = await Promise.all([
+    const [profileRes, appsRes, tutorProfilesRes, subsRes] = await Promise.all([
+      adminClient
+        .from('profiles')
+        .select('id, full_name, phone, avatar_url, state, lga, city, location, updated_at')
+        .eq('id', userId)
+        .maybeSingle(),
       adminClient.from('tutor_applications').select('*').eq('user_id', userId),
       adminClient.from('tutor_profiles').select('*').eq('user_id', userId),
       adminClient.from('subscriptions').select('*').eq('tutor_user_id', userId),
     ]);
 
     let changed = 0;
+    if (!profileRes.error && profileRes.data) {
+      const p = profileRes.data;
+      const localUser = db.users.find((u) => u.id === userId);
+      if (localUser) {
+        const nextAvatar = p.avatar_url || undefined;
+        if (localUser.avatarUrl !== nextAvatar) {
+          localUser.avatarUrl = nextAvatar;
+          changed += 1;
+        }
+        if (p.full_name && localUser.fullName !== p.full_name) {
+          localUser.fullName = p.full_name;
+          changed += 1;
+        }
+        if (p.phone !== undefined && localUser.phone !== (p.phone || '')) {
+          localUser.phone = p.phone || '';
+          changed += 1;
+        }
+        const nextState = p.state || undefined;
+        const nextLga = p.lga || undefined;
+        const nextCity = p.city || undefined;
+        const nextLocation = p.location || [p.city, p.lga, p.state].filter(Boolean).join(', ');
+        if (localUser.state !== nextState) { localUser.state = nextState; changed += 1; }
+        if (localUser.lga !== nextLga) { localUser.lga = nextLga; changed += 1; }
+        if (localUser.city !== nextCity) { localUser.city = nextCity; changed += 1; }
+        if (localUser.location !== nextLocation) { localUser.location = nextLocation; changed += 1; }
+      }
+    }
     if (appsRes.data) {
       changed += mergeById(
         db.tutorApplications,

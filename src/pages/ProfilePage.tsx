@@ -36,7 +36,7 @@ import { ThemeToggleCard } from '../components/ui/ThemeToggleCard';
 type ProfileTab = 'overview' | 'apply' | 'learning' | 'exams' | 'certificates' | 'settings';
 
 export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileTab }) {
-  const { user, authLoading, navigate, logout, refreshMe, toast } = useApp();
+  const { user, authLoading, navigate, logout, refreshMe, applyUserUpdate, toast } = useApp();
   const [tab, setTab] = useState<ProfileTab>(initialTab);
 
   // Tutor Application state
@@ -213,11 +213,15 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     e.preventDefault();
     setSavingSettings(true);
     try {
-      await apiRequest('/api/auth/profile', {
+      const res = await apiRequest<{ user?: any }>('/api/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(settingsForm),
       });
-      await refreshMe();
+      if (res?.user) {
+        applyUserUpdate(res.user);
+      } else {
+        await refreshMe();
+      }
       toast('Profile updated successfully.', 'success');
     } catch (err: any) {
       toast(err?.message || 'Could not update profile.', 'error');
@@ -230,11 +234,15 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
   const handlePersistAvatar = async (url: string) => {
     setSettingsForm((p) => ({ ...p, avatarUrl: url }));
     setAppForm((p) => ({ ...p, avatarUrl: url }));
-    await apiRequest('/api/auth/profile', {
+    const res = await apiRequest<{ user?: any }>('/api/auth/profile', {
       method: 'PUT',
       body: JSON.stringify({ avatarUrl: url }),
     });
-    await refreshMe();
+    if (res?.user) {
+      applyUserUpdate(res.user);
+    } else {
+      await refreshMe();
+    }
     toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
   };
 

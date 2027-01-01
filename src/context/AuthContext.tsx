@@ -48,6 +48,7 @@ interface AppContextValue {
   setSession: (token: string, nextUser: UserPublic) => void;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
+  applyUserUpdate: (nextUser: UserPublic) => void;
   categories: Category[];
   plans: SubscriptionPlan[];
   settings: PlatformSettings | null;
@@ -185,6 +186,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
+
+  const applyUserUpdate = useCallback(
+    (nextUser: UserPublic) => {
+      if (!nextUser || !nextUser.id) return;
+      setUser(nextUser);
+    },
+    [setUser]
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -533,6 +542,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSession,
         logout,
         refreshMe,
+        applyUserUpdate,
         categories,
         plans,
         settings,

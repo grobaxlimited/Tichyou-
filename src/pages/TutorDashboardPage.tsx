@@ -58,7 +58,7 @@ export type TutorTab =
   | 'settings';
 
 export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: TutorTab }) {
-  const { user, authLoading, sessionVersion, navigate, logout, refreshMe, toast, categories } = useApp();
+  const { user, authLoading, sessionVersion, navigate, logout, refreshMe, applyUserUpdate, toast, categories } = useApp();
   const [tab, setTab] = useState<TutorTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [dashLoaded, setDashLoaded] = useState(false);
@@ -852,14 +852,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
             const { bio: _b, experience: _e, ...rest } = profForm;
             return rest;
           })();
-      const res = await apiRequest<{ profile?: TutorProfile }>('/api/tutor/profile', {
+      const res = await apiRequest<{ profile?: TutorProfile; user?: any }>('/api/tutor/profile', {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
       if (res?.profile) {
         setProfile(res.profile);
       }
-      await refreshMe();
+      if (res?.user) {
+        applyUserUpdate(res.user);
+      } else {
+        await refreshMe();
+      }
       toast('Tutor profile & certificate branding saved.', 'success');
       await loadAll();
     } catch (err: any) {
@@ -2092,12 +2096,17 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   helper="PNG, JPEG, or WebP — saves automatically as soon as it uploads."
                   onChange={async (url) => {
                     try {
-                      await apiRequest('/api/auth/profile', {
+                      const res = await apiRequest<{ user?: any }>('/api/auth/profile', {
                         method: 'PUT',
                         body: JSON.stringify({ avatarUrl: url }),
                       });
                       setProfForm((p) => ({ ...p, avatarUrl: url }));
-                      await refreshMe();
+                      setProfile((prev) => (prev ? { ...prev, avatarUrl: url || undefined } : prev));
+                      if (res?.user) {
+                        applyUserUpdate(res.user);
+                      } else {
+                        await refreshMe();
+                      }
                       toast(url ? 'Profile photo saved.' : 'Profile photo removed.', 'success');
                     } catch (err: any) {
                       toast(err?.message || 'Unable to save profile photo. Please try again.', 'error');

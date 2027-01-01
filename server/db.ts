@@ -468,8 +468,6 @@ export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {
 
   if (!isPaid) {
     const safeState = tut.state || profile.state || '';
-    const teaserRaw = redactContactDetails(tut.shortDescription || '');
-    const teaser = teaserRaw.length > 120 ? `${teaserRaw.slice(0, 117).trim()}...` : teaserRaw;
     return {
       id: tut.id,
       tutorProfileId: 'locked',
@@ -479,10 +477,10 @@ export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {
       educationLevel: tut.educationLevel,
       examTypes: tut.examTypes,
       subject: tut.subject,
-      shortDescription: teaser,
+      shortDescription: '',
       detailedDescription: '',
-      skillsCovered: (tut.skillsCovered || []).slice(0, 2).map(redactContactDetails),
-      keywords: (tut.keywords || []).map(redactContactDetails),
+      skillsCovered: [],
+      keywords: [],
       teachingMode: tut.teachingMode,
       state: safeState || undefined,
       lga: undefined,

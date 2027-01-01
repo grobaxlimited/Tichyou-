@@ -151,8 +151,8 @@ export function TutorCard({
           )}
           <p className="text-xs font-medium text-[#4A5A73] mt-1 line-clamp-1">{examLine}</p>
           {!compact && (
-            <p className={`text-sm mt-2 line-clamp-2 leading-relaxed ${isLocked ? 'text-[#64748B]' : 'text-[#5A6B85]'}`}>
-              {item.shortDescription || (isLocked ? 'Full tutorial details unlock when this tutor upgrades.' : item.tutorBio)}
+            <p className={`text-sm mt-2 line-clamp-2 leading-relaxed ${isLocked ? 'text-[#64748B] italic' : 'text-[#5A6B85]'}`}>
+              {isLocked ? 'About Me & details: Not available' : (item.shortDescription || item.tutorBio)}
             </p>
           )}
         </div>

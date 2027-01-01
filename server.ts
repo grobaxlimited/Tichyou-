@@ -1941,6 +1941,7 @@ app.put('/api/tutor/profile', requireAuth, async (req: AuthedRequest, res: Respo
     return;
   }
 
+  const isPaidPlan = Boolean(getActiveSubscription(user.id));
   const prevProfile = {
     ...profile,
     expertise: [...(profile.expertise || [])],
@@ -1962,6 +1963,9 @@ app.put('/api/tutor/profile', requireAuth, async (req: AuthedRequest, res: Respo
     'city',
   ];
   for (const field of fields) {
+    if (!isPaidPlan && (field === 'bio' || field === 'experience')) {
+      continue;
+    }
     if (typeof req.body?.[field] === 'string') {
       const val = safeText(req.body[field], field === 'bio' ? 1200 : 200);
       if (field === 'whatsappNumber') {
@@ -2103,10 +2107,11 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
 
   const title = safeText(req.body?.title, 140);
   const category = safeText(req.body?.category, 80);
-  const shortDescription = safeText(req.body?.shortDescription, 280);
-  const detailedDescription = safeText(req.body?.detailedDescription, 3000);
-  const skillsCovered = safeStringList(req.body?.skillsCovered, 20, 80);
-  const keywords = safeStringList(req.body?.keywords, 20, 50);
+  const isPaidPlan = usage.isPaidPlan;
+  const shortDescription = isPaidPlan ? safeText(req.body?.shortDescription, 280) : '';
+  const detailedDescription = isPaidPlan ? safeText(req.body?.detailedDescription, 3000) : '';
+  const skillsCovered = isPaidPlan ? safeStringList(req.body?.skillsCovered, 20, 80) : [];
+  const keywords = isPaidPlan ? safeStringList(req.body?.keywords, 20, 50) : [];
   const teachingMode = safeText(req.body?.teachingMode, 20) as TeachingMode;
   const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
   const rawLevel = safeText(req.body?.educationLevel, 40) as EducationLevel;
@@ -2118,8 +2123,12 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
   const city = safeText(req.body?.city, 80) || profile.city;
   const location = formatPublicLocation(city, lga, state, safeText(req.body?.location, 120) || (teachingMode === 'online' ? 'Online' : profile.location));
 
-  if (!title || !category || !shortDescription) {
-    res.status(400).json({ error: 'Title, subject/category, and short description are required.' });
+  if (!title || !category || (isPaidPlan && !shortDescription)) {
+    res.status(400).json({
+      error: isPaidPlan
+        ? 'Title, subject/category, and short description are required.'
+        : 'Title and subject/category are required.',
+    });
     return;
   }
   if (!['online', 'physical', 'both'].includes(teachingMode)) {
@@ -2154,7 +2163,7 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
     examTypes: examTypes.length > 0 ? examTypes : undefined,
     subject,
     shortDescription,
-    detailedDescription: detailedDescription || shortDescription,
+    detailedDescription: isPaidPlan ? (detailedDescription || shortDescription) : '',
     skillsCovered,
     keywords,
     teachingMode,
@@ -2188,12 +2197,16 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
 app.put('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  await refreshTutorialsFromSupabase(db);
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, req.user!.id),
+    refreshTutorialsFromSupabase(db),
+  ]);
   const tut = db.tutorials.find((t) => t.id === req.params.id && t.tutorUserId === req.user!.id);
   if (!tut) {
     res.status(404).json({ error: 'Tutorial not found.' });
     return;
   }
+  const isPaidPlan = Boolean(getActiveSubscription(req.user!.id));
   const previous = { ...tut };
   if (typeof req.body?.title === 'string' && req.body.title.trim()) tut.title = safeText(req.body.title, 140);
   if (typeof req.body?.category === 'string' && req.body.category.trim()) tut.category = safeText(req.body.category, 80);
@@ -2201,10 +2214,12 @@ app.put('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res:
   const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
   if (req.body?.educationLevel && validLevels.includes(req.body.educationLevel)) tut.educationLevel = req.body.educationLevel;
   if (req.body?.examTypes !== undefined) tut.examTypes = safeStringList(req.body.examTypes, 10, 40);
-  if (typeof req.body?.shortDescription === 'string') tut.shortDescription = safeText(req.body.shortDescription, 280);
-  if (typeof req.body?.detailedDescription === 'string') tut.detailedDescription = safeText(req.body.detailedDescription, 3000);
-  if (req.body?.skillsCovered !== undefined) tut.skillsCovered = safeStringList(req.body.skillsCovered, 20, 80);
-  if (req.body?.keywords !== undefined) tut.keywords = safeStringList(req.body.keywords, 20, 50);
+  if (isPaidPlan) {
+    if (typeof req.body?.shortDescription === 'string') tut.shortDescription = safeText(req.body.shortDescription, 280);
+    if (typeof req.body?.detailedDescription === 'string') tut.detailedDescription = safeText(req.body.detailedDescription, 3000);
+    if (req.body?.skillsCovered !== undefined) tut.skillsCovered = safeStringList(req.body.skillsCovered, 20, 80);
+    if (req.body?.keywords !== undefined) tut.keywords = safeStringList(req.body.keywords, 20, 50);
+  }
   if (['online', 'physical', 'both'].includes(req.body?.teachingMode)) tut.teachingMode = req.body.teachingMode;
   if (req.body?.state !== undefined) tut.state = safeText(req.body.state, 60) || undefined;
   if (req.body?.lga !== undefined) tut.lga = safeText(req.body.lga, 80) || undefined;

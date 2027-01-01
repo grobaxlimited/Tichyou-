@@ -14,6 +14,7 @@ import {
   ExternalLink,
   LayoutDashboard,
   Loader2,
+  Lock,
   LogOut,
   Plus,
   RefreshCw,
@@ -687,10 +688,19 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const handleSaveTutorial = async (desiredStatus: 'published' | 'draft') => {
     setSavingTut(true);
     try {
+      const payload = activeSub
+        ? tutForm
+        : {
+            ...tutForm,
+            shortDescription: '',
+            detailedDescription: '',
+            skillsCovered: '',
+            keywords: '',
+          };
       if (editingTutId) {
         await apiRequest(`/api/tutor/tutorials/${editingTutId}`, {
           method: 'PUT',
-          body: JSON.stringify(tutForm),
+          body: JSON.stringify(payload),
         });
         if (desiredStatus === 'published') {
           await apiRequest(`/api/tutor/tutorials/${editingTutId}/status`, {
@@ -702,7 +712,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       } else {
         const res = await apiRequest<{ isFreePlanPreview?: boolean }>('/api/tutor/tutorials', {
           method: 'POST',
-          body: JSON.stringify({ ...tutForm, status: desiredStatus }),
+          body: JSON.stringify({ ...payload, status: desiredStatus }),
         });
         toast(
           desiredStatus === 'published'
@@ -784,9 +794,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     e.preventDefault();
     setSavingProf(true);
     try {
+      const payload = activeSub
+        ? profForm
+        : (() => {
+            const { bio: _b, experience: _e, ...rest } = profForm;
+            return rest;
+          })();
       const res = await apiRequest<{ profile?: TutorProfile }>('/api/tutor/profile', {
         method: 'PUT',
-        body: JSON.stringify(profForm),
+        body: JSON.stringify(payload),
       });
       if (res?.profile) {
         setProfile(res.profile);
@@ -1262,48 +1278,82 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Short Description *</label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={tutForm.shortDescription}
-                    onChange={(e) => setTutForm((p) => ({ ...p, shortDescription: e.target.value }))}
-                    placeholder="A quick summary learners see in search results..."
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
-                </div>
+                {activeSub ? (
+                  <>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Short Description *</label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={tutForm.shortDescription}
+                        onChange={(e) => setTutForm((p) => ({ ...p, shortDescription: e.target.value }))}
+                        placeholder="A quick summary learners see in search results..."
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Detailed Description</label>
-                  <textarea
-                    rows={4}
-                    value={tutForm.detailedDescription}
-                    onChange={(e) => setTutForm((p) => ({ ...p, detailedDescription: e.target.value }))}
-                    placeholder="Who this tutorial is for, teaching style, and what to expect..."
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Detailed Description</label>
+                      <textarea
+                        rows={4}
+                        value={tutForm.detailedDescription}
+                        onChange={(e) => setTutForm((p) => ({ ...p, detailedDescription: e.target.value }))}
+                        placeholder="Who this tutorial is for, teaching style, and what to expect..."
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Skills or Topics Covered</label>
-                  <input
-                    value={tutForm.skillsCovered}
-                    onChange={(e) => setTutForm((p) => ({ ...p, skillsCovered: e.target.value }))}
-                    placeholder="Comma-separated, e.g. Pattern drafting, Machine setup, Finishing"
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Skills or Topics Covered</label>
+                      <input
+                        value={tutForm.skillsCovered}
+                        onChange={(e) => setTutForm((p) => ({ ...p, skillsCovered: e.target.value }))}
+                        placeholder="Comma-separated, e.g. Pattern drafting, Machine setup, Finishing"
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Search Keywords (optional)</label>
-                  <input
-                    value={tutForm.keywords}
-                    onChange={(e) => setTutForm((p) => ({ ...p, keywords: e.target.value }))}
-                    placeholder="Comma-separated keywords to help learners find you"
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Search Keywords (optional)</label>
+                      <input
+                        value={tutForm.keywords}
+                        onChange={(e) => setTutForm((p) => ({ ...p, keywords: e.target.value }))}
+                        placeholder="Comma-separated keywords to help learners find you"
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-[#60A5FA] bg-[#F1F6FF] p-5 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <Lock className="w-5 h-5 text-[#0B47A1] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#172B4D]">
+                          Descriptions, skills &amp; keywords are locked on the Free plan
+                        </p>
+                        <p className="text-xs text-[#4A5A73] mt-1 leading-relaxed">
+                          To keep learners connected safely on Grobaax, these fields stay disabled until you upgrade to <strong>Starter</strong> or <strong>Pro</strong>:
+                        </p>
+                        <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-medium text-[#4A5A73]">
+                          <li className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-[#1769E8] shrink-0" /> Short Description</li>
+                          <li className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-[#1769E8] shrink-0" /> Detailed Description</li>
+                          <li className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-[#1769E8] shrink-0" /> Skills or Topics Covered</li>
+                          <li className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-[#1769E8] shrink-0" /> Search Keywords</li>
+                        </ul>
+                        <p className="text-xs text-[#4A5A73] mt-2">
+                          Once you upgrade, all 4 fields unlock immediately so you can fill them in and make them visible to learners.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('subscription')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                    >
+                      Upgrade to Starter or Pro
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-3 pt-2">
                   <button
@@ -2017,13 +2067,23 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Years of Experience</label>
-                    <input
-                      value={profForm.experience}
-                      onChange={(e) => setProfForm((p) => ({ ...p, experience: e.target.value }))}
-                      placeholder="e.g. 5 years"
-                      className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                    />
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">
+                      Years of Experience {!activeSub && <span className="text-xs font-medium text-[#64748B]">(Locked)</span>}
+                    </label>
+                    {activeSub ? (
+                      <input
+                        value={profForm.experience}
+                        onChange={(e) => setProfForm((p) => ({ ...p, experience: e.target.value }))}
+                        placeholder="e.g. 5 years"
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    ) : (
+                      <input
+                        disabled
+                        value="Not available on Free plan"
+                        className="w-full rounded-xl border border-[#DCE6F5] bg-[#F1F5F9] px-3.5 py-2.5 text-sm text-[#64748B] cursor-not-allowed"
+                      />
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">Lesson Format</label>
@@ -2062,13 +2122,36 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Biography</label>
-                  <textarea
-                    rows={4}
-                    value={profForm.bio}
-                    onChange={(e) => setProfForm((p) => ({ ...p, bio: e.target.value }))}
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
+                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">
+                    About Me (Biography) {!activeSub && <span className="text-xs font-medium text-[#64748B]">(Locked)</span>}
+                  </label>
+                  {activeSub ? (
+                    <textarea
+                      rows={4}
+                      value={profForm.bio}
+                      onChange={(e) => setProfForm((p) => ({ ...p, bio: e.target.value }))}
+                      className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                    />
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-[#60A5FA] bg-[#F1F6FF] p-4 space-y-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <Lock className="w-4 h-4 text-[#0B47A1] shrink-0 mt-0.5" />
+                        <div className="text-xs text-[#4A5A73] leading-relaxed">
+                          <p className="font-bold text-[#172B4D]">Not available on the Free plan</p>
+                          <p className="mt-0.5">
+                            <strong>About Me</strong> and <strong>Teaching Experience</strong> are disabled until you upgrade to <strong>Starter</strong> or <strong>Pro</strong>. Learners currently see <strong>Not available</strong> on your profile.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('subscription')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                      >
+                        Upgrade to Unlock
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[#E2E8F0]">
                   <ImageUploadField

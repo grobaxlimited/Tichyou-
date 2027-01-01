@@ -224,20 +224,37 @@ export function TutorialDetailPage({ tutorialId }: { tutorialId: string }) {
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#172B4D] mt-2 leading-tight">
               {tutorial.title}
             </h1>
-            <p className="text-base text-[#4A5A73] mt-3 leading-relaxed">
-              {tutorial.shortDescription}
-            </p>
+            {!isLocked && tutorial.shortDescription && (
+              <p className="text-base text-[#4A5A73] mt-3 leading-relaxed">
+                {tutorial.shortDescription}
+              </p>
+            )}
           </div>
 
           <div className="border-t border-[#E2E8F0] pt-6">
             <h2 className="text-lg font-bold text-[#172B4D] mb-2.5">About This Tutorial</h2>
             {isLocked ? (
-              <div className="rounded-2xl border border-dashed border-[#BFDBFE] bg-[#F8FAFF] p-6 text-center">
-                <Lock className="w-6 h-6 text-[#1769E8] mx-auto mb-2" />
-                <p className="text-sm font-bold text-[#172B4D]">Full description locked</p>
-                <p className="text-xs text-[#5A6B85] mt-1 max-w-md mx-auto">
-                  The full lesson outline and tutor details become visible once this tutor subscribes to Starter or Pro.
-                </p>
+              <div className="rounded-2xl border border-dashed border-[#BFDBFE] bg-[#F8FAFF] p-5 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-[#172B4D]">Short description</span>
+                  <span className="text-[#64748B] italic">Not available</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-[#172B4D]">Detailed description</span>
+                  <span className="text-[#64748B] italic">Not available</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-[#172B4D]">Skills / topics covered</span>
+                  <span className="text-[#64748B] italic">Not available</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[#DCE6F5] pt-2.5">
+                  <span className="font-semibold text-[#172B4D]">About Me</span>
+                  <span className="text-[#64748B] italic">Not available</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-[#172B4D]">Teaching experience</span>
+                  <span className="text-[#64748B] italic">Not available</span>
+                </div>
               </div>
             ) : (
               <p className="text-[15px] text-[#334155] leading-relaxed whitespace-pre-line">

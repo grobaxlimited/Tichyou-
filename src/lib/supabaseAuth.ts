@@ -97,6 +97,34 @@ export async function getSupabaseSession(): Promise<Session | null> {
 }
 
 /**
+ * Retrieves a valid, non-expired Supabase session, refreshing it automatically
+ * if the cached access token has expired or is within 60 seconds of expiry.
+ */
+export async function getFreshSupabaseSession(forceRefresh = false): Promise<Session | null> {
+  const supabase = await getSupabaseClient();
+  if (!supabase) return null;
+
+  if (!forceRefresh) {
+    const { data, error } = await supabase.auth.getSession();
+    const session = !error ? data.session ?? null : null;
+    if (session) {
+      const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
+      if (!expiresAtMs || expiresAtMs - Date.now() > 60_000) {
+        return session;
+      }
+    }
+  }
+
+  try {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error) return null;
+    return data.session ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Retrieves the currently authenticated Supabase user, verifying with the Auth server.
  */
 export async function getSupabaseUser(): Promise<User | null> {

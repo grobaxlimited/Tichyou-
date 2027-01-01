@@ -58,11 +58,15 @@ export type TutorTab =
   | 'settings';
 
 export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: TutorTab }) {
-  const { user, authLoading, navigate, logout, refreshMe, toast, categories } = useApp();
+  const { user, authLoading, sessionVersion, navigate, logout, refreshMe, toast, categories } = useApp();
   const [tab, setTab] = useState<TutorTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [dashLoaded, setDashLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const authLoadingRef = React.useRef(authLoading);
+  authLoadingRef.current = authLoading;
+  const deferredForAuthRef = React.useRef(false);
 
   const [profile, setProfile] = useState<TutorProfile | null>(null);
   const [activeSub, setActiveSub] = useState<SubscriptionRecord | null>(null);
@@ -189,6 +193,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     if (!userId) return;
     setLoading(true);
     setLoadError(null);
+    setLoadErrorStatus(null);
+    deferredForAuthRef.current = false;
+    let deferringForAuth = false;
     try {
       const data = await apiRequest('/api/tutor/bootstrap');
       setProfile(data?.profile || null);
@@ -239,17 +246,39 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       }
       setDashLoaded(true);
     } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : null;
+      // If auth is still initializing on initial page load, keep skeleton and retry once auth finishes
+      if (status === 401 && authLoadingRef.current) {
+        deferringForAuth = true;
+        deferredForAuthRef.current = true;
+        return;
+      }
       const msg = err?.message || 'Unable to load dashboard data right now. Please try again.';
       setLoadError(msg);
+      setLoadErrorStatus(status);
       toast(msg, 'error');
     } finally {
-      setLoading(false);
+      if (!deferringForAuth) {
+        setLoading(false);
+      }
     }
   }, [userId, toast]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Automatically retry loading the dashboard as soon as Supabase session sync completes
+  useEffect(() => {
+    if (!userId || dashLoaded) return;
+    if (sessionVersion > 0 && (loadErrorStatus === 401 || deferredForAuthRef.current)) {
+      loadAll();
+      return;
+    }
+    if (!authLoading && deferredForAuthRef.current) {
+      loadAll();
+    }
+  }, [userId, authLoading, dashLoaded, sessionVersion, loadErrorStatus, loadAll]);
 
   // Refresh admin-edited plan pricing & limits when switching to Subscription & Billing after initial load
   useEffect(() => {
@@ -627,13 +656,28 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           title="Could not load your Tutor Dashboard"
           description={loadError}
           action={
-            <button
-              type="button"
-              onClick={() => loadAll()}
-              className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
-            >
-              Try Again
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {loadErrorStatus === 401 && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/auth?next=/tutor')}
+                  className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                >
+                  Sign In Again
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => loadAll()}
+                className={`px-6 py-2.5 rounded-xl text-sm font-semibold cursor-pointer ${
+                  loadErrorStatus === 401
+                    ? 'bg-white border border-[#CBD5E1] text-[#172B4D] hover:bg-[#F5F8FF]'
+                    : 'bg-[#1769E8] text-white hover:bg-[#0B47A1]'
+                }`}
+              >
+                Try Again
+              </button>
+            </div>
           }
         />
       </div>

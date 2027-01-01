@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { ApiError, apiRequest, registerAuthTokenRefresher, setSessionToken } from '../lib/api';
 import {
+  getFreshSupabaseSession,
   getSupabaseSession,
   resendSupabaseConfirmation,
   sendSupabasePasswordReset,
@@ -26,6 +27,7 @@ export interface RegisterResult {
 interface AppContextValue {
   user: UserPublic | null;
   authLoading: boolean;
+  sessionVersion: number;
   unreadNotifications: number;
   route: string;
   navigate: (nextRoute: string) => void;
@@ -166,6 +168,7 @@ async function syncSupabaseSessionWithServer(
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<UserPublic | null>(() => readCachedUser());
   const [authLoading, setAuthLoading] = useState(true);
+  const [sessionVersion, setSessionVersion] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [route, setRoute] = useState<string>(readInitialRoute);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -253,21 +256,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshMeta();
   }, [refreshMeta]);
 
-  // Register live Supabase token recovery so protected API calls never falsely ask signed-in users to sign in
-  useEffect(() => {
+  // Register live Supabase token recovery in useLayoutEffect so it is active BEFORE
+  // child page effects (like TutorDashboardPage.loadAll) fire on initial mount / reload.
+  useLayoutEffect(() => {
     let inflight: Promise<string | null> | null = null;
     registerAuthTokenRefresher(async () => {
       if (!inflight) {
         inflight = (async () => {
           try {
-            const session = await getSupabaseSession();
+            let session = await getFreshSupabaseSession(false);
             if (!session?.access_token) return null;
-            const synced = await syncSupabaseSessionWithServer(session.access_token);
-            setSessionToken(synced.token);
-            setUser(synced.user);
-            return synced.token;
+            try {
+              const synced = await syncSupabaseSessionWithServer(session.access_token);
+              setSessionToken(synced.token);
+              setUser(synced.user);
+              setSessionVersion((v) => v + 1);
+              return synced.token;
+            } catch (syncErr) {
+              // If the cached access token was rejected (e.g. expired), force-refresh once
+              if (syncErr instanceof ApiError && syncErr.status === 401) {
+                session = await getFreshSupabaseSession(true);
+                if (!session?.access_token) return null;
+                const retried = await syncSupabaseSessionWithServer(session.access_token);
+                setSessionToken(retried.token);
+                setUser(retried.user);
+                setSessionVersion((v) => v + 1);
+                return retried.token;
+              }
+              // Fall back to direct Supabase access token (server verifies Supabase JWTs natively)
+              return session.access_token;
+            }
           } catch {
-            // Fall back to direct Supabase access token (server verifies Supabase JWTs natively)
             const session = await getSupabaseSession().catch(() => null);
             return session?.access_token || null;
           } finally {
@@ -280,7 +299,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       registerAuthTokenRefresher(null);
     };
-  }, []);
+  }, [setUser]);
 
   // Restore existing Supabase session and listen for sign-in / password recovery / sign-out events
   useEffect(() => {
@@ -290,24 +309,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async function initAuth() {
       try {
         const isRecoveryUrl = (window.location.hash || '').includes('type=recovery');
-        const session = await getSupabaseSession();
+        const session = await getFreshSupabaseSession(false);
         if (active && session?.access_token && !isRecoveryUrl) {
           lastSyncedAccessTokenRef.current = session.access_token;
           const synced = await syncSupabaseSessionWithServer(session.access_token);
           if (active) {
             setSessionToken(synced.token);
             setUser(synced.user);
+            setSessionVersion((v) => v + 1);
             if (typeof synced.unreadNotifications === 'number') {
               setUnreadNotifications(synced.unreadNotifications);
             }
           }
         } else if (active && !session?.access_token) {
           lastSyncedAccessTokenRef.current = null;
+          setSessionToken(null);
           setUser(null);
           setUnreadNotifications(0);
         }
-      } catch {
-        // Keep existing cached state if server is momentarily unreachable
+      } catch (err) {
+        // Only clear cached user on a real 401 auth rejection; keep cached state on transient errors
+        if (active && err instanceof ApiError && err.status === 401) {
+          const fresh = await getFreshSupabaseSession(true).catch(() => null);
+          if (active && fresh?.access_token) {
+            try {
+              const retried = await syncSupabaseSessionWithServer(fresh.access_token);
+              if (active) {
+                lastSyncedAccessTokenRef.current = fresh.access_token;
+                setSessionToken(retried.token);
+                setUser(retried.user);
+                setSessionVersion((v) => v + 1);
+                if (typeof retried.unreadNotifications === 'number') {
+                  setUnreadNotifications(retried.unreadNotifications);
+                }
+              }
+            } catch {
+              // Leave existing state
+            }
+          } else if (active) {
+            setSessionToken(null);
+            setUser(null);
+            setUnreadNotifications(0);
+          }
+        }
       } finally {
         if (active) setAuthLoading(false);
       }
@@ -335,6 +379,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (active) {
               setSessionToken(synced.token);
               setUser(synced.user);
+              setSessionVersion((v) => v + 1);
               if (typeof synced.unreadNotifications === 'number') {
                 setUnreadNotifications(synced.unreadNotifications);
               }
@@ -476,6 +521,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         authLoading,
+        sessionVersion,
         unreadNotifications,
         route,
         navigate,

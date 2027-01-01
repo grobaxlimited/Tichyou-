@@ -151,9 +151,11 @@ export interface SupabaseSchemaStatus {
 
 let cachedSchemaStatus: SupabaseSchemaStatus | null = null;
 let cachedSchemaAt = 0;
+let schemaProbePromise: Promise<SupabaseSchemaStatus> | null = null;
 let lastSyncAt: string | null = null;
 let lastSyncError: string | null = null;
-const SCHEMA_CACHE_MS = 30_000;
+const SCHEMA_READY_CACHE_MS = 5 * 60_000;
+const SCHEMA_RETRY_CACHE_MS = 15_000;
 
 function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
@@ -168,13 +170,19 @@ function isMissingTableError(error: { code?: string; message?: string } | null |
  */
 export async function checkSupabaseSchemaReady(force = false): Promise<SupabaseSchemaStatus> {
   const now = Date.now();
-  if (!force && cachedSchemaStatus && now - cachedSchemaAt < SCHEMA_CACHE_MS) {
+  const cacheTtl = cachedSchemaStatus?.tablesReady ? SCHEMA_READY_CACHE_MS : SCHEMA_RETRY_CACHE_MS;
+  if (!force && cachedSchemaStatus && now - cachedSchemaAt < cacheTtl) {
     return {
       ...cachedSchemaStatus,
       lastSyncAt,
       lastSyncError,
     };
   }
+  if (!force && schemaProbePromise) {
+    return schemaProbePromise;
+  }
+
+  const runProbe = async (): Promise<SupabaseSchemaStatus> => {
 
   const envStatus = getSupabaseEnvStatus();
   const hasKey = hasServerSecretKey();
@@ -256,8 +264,14 @@ export async function checkSupabaseSchemaReady(force = false): Promise<SupabaseS
     lastSyncAt,
     lastSyncError,
   };
-  cachedSchemaAt = now;
-  return cachedSchemaStatus;
+    cachedSchemaAt = Date.now();
+    return cachedSchemaStatus;
+  };
+
+  schemaProbePromise = runProbe().finally(() => {
+    schemaProbePromise = null;
+  });
+  return schemaProbePromise;
 }
 
 // ==================== ROW MAPPERS (LOCAL -> SUPABASE) ====================
@@ -1060,9 +1074,6 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
   const adminClient = getServerAdminSupabaseClient();
   if (!adminClient) return { hydrated: false, mergedCount: 0 };
 
-  const status = await checkSupabaseSchemaReady(true);
-  if (!status.tablesReady) return { hydrated: false, mergedCount: 0 };
-
   let mergedCount = 0;
 
   try {
@@ -1497,6 +1508,23 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           createdAt: a.created_at,
         }))
       );
+    }
+
+    // Hydration succeeded directly from Supabase — mark schema cache ready so cold starts skip 42 redundant probe queries
+    if (!profilesRes.error && !tutorProfilesRes.error && !tutorialsRes.error && !plansRes.error) {
+      cachedSchemaStatus = {
+        configured: true,
+        connected: true,
+        tablesReady: true,
+        existingTables: [...REQUIRED_SUPABASE_TABLES],
+        missingTables: [],
+        hasServerKey: hasServerSecretKey(),
+        storageMode: hasServerSecretKey() ? 'supabase_plus_mirror' : 'supabase_rls_plus_mirror',
+        checkedAt: new Date().toISOString(),
+        lastSyncAt,
+        lastSyncError,
+      };
+      cachedSchemaAt = Date.now();
     }
 
     return { hydrated: true, mergedCount };
@@ -2023,6 +2051,319 @@ export async function upsertTutorProfileToSupabase(
     return { ok: false, error: error.message };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Unable to save tutor profile to database.' };
+  }
+}
+
+/**
+ * Loads all tutor dashboard data for a single signed-in tutor in one parallel Supabase batch
+ * so the dashboard displays immediately after login without spinning up 6 separate cold requests.
+ */
+export async function refreshTutorBootstrapDataFromSupabase(
+  db: DatabaseSchema,
+  userId: string
+): Promise<boolean> {
+  if (!userId) return false;
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  try {
+    const [
+      appsRes,
+      tutorProfilesRes,
+      subsRes,
+      tutRes,
+      payRes,
+      plansRes,
+      connsRes,
+      recsRes,
+      examsRes,
+      resultsRes,
+      certsRes,
+    ] = await Promise.all([
+      adminClient.from('tutor_applications').select('*').eq('user_id', userId),
+      adminClient.from('tutor_profiles').select('*').eq('user_id', userId),
+      adminClient.from('subscriptions').select('*').eq('tutor_user_id', userId),
+      adminClient.from('tutorials').select('*').eq('tutor_user_id', userId),
+      adminClient.from('payments').select('*').eq('tutor_user_id', userId),
+      adminClient.from('subscription_plans').select('*'),
+      adminClient.from('tutor_learner_connections').select('*').eq('tutor_user_id', userId),
+      adminClient.from('learning_records').select('*').eq('tutor_user_id', userId),
+      adminClient.from('examinations').select('*').eq('tutor_user_id', userId),
+      adminClient.from('examination_results').select('*').eq('tutor_user_id', userId),
+      adminClient.from('certificates').select('*').eq('tutor_user_id', userId),
+    ]);
+
+    if (appsRes.data) {
+      mergeById(
+        db.tutorApplications,
+        appsRes.data.map((a) => ({
+          id: a.id,
+          userId: a.user_id,
+          fullName: a.full_name,
+          avatarUrl: a.avatar_url || undefined,
+          phone: a.phone,
+          whatsappNumber: a.whatsapp_number,
+          state: a.state || undefined,
+          lga: a.lga || undefined,
+          city: a.city || undefined,
+          location: a.location || [a.city, a.lga, a.state].filter(Boolean).join(', '),
+          educationLevel: a.education_level || undefined,
+          examTypes: a.exam_types || [],
+          academicStatus: a.academic_status || undefined,
+          portfolioUrl: a.portfolio_url || undefined,
+          bio: a.bio,
+          experience: a.experience || '',
+          expertise: a.subjects || [],
+          teachingMode: a.teaching_mode,
+          status: a.status,
+          adminNote: a.admin_note || undefined,
+          submittedAt: a.submitted_at,
+          reviewedAt: a.reviewed_at || undefined,
+          reviewedBy: a.reviewed_by || undefined,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (tutorProfilesRes.data) {
+      mergeById(
+        db.tutorProfiles,
+        tutorProfilesRes.data.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url || undefined,
+          phone: p.phone,
+          whatsappNumber: p.whatsapp_number,
+          state: p.state || undefined,
+          lga: p.lga || undefined,
+          city: p.city || undefined,
+          location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+          educationLevels: p.education_levels || [],
+          examTypes: p.exam_types || [],
+          expertise: p.expertise || [],
+          academicStatus: p.academic_status || undefined,
+          portfolioUrl: p.portfolio_url || undefined,
+          bio: p.bio,
+          experience: p.experience || '',
+          teachingMode: p.teaching_mode,
+          status: p.status,
+          organizationName: p.organization_name || undefined,
+          logoUrl: p.logo_url || undefined,
+          signatureUrl: p.signature_url || undefined,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (subsRes.data) {
+      mergeById(
+        db.subscriptions,
+        subsRes.data.map((s) => ({
+          id: s.id,
+          tutorUserId: s.tutor_user_id,
+          tutorProfileId: s.tutor_profile_id,
+          planId: s.plan_id,
+          planName: s.plan_name || '',
+          billingCycle: s.billing_cycle || 'monthly',
+          priceNgn: s.price_ngn,
+          maxTutorials: typeof s.max_tutorials === 'number' && s.max_tutorials >= 1 ? s.max_tutorials : undefined,
+          status: s.status,
+          startedAt: s.started_at,
+          expiresAt: s.expires_at,
+          lastPaymentRef: s.last_payment_ref || undefined,
+          source: s.source,
+          remindersSent: s.reminders_sent || [],
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (!tutRes.error && tutRes.data) {
+      const remoteTuts = tutRes.data.map(mapRemoteTutorialRow);
+      const remoteIds = new Set(remoteTuts.map((t) => t.id));
+      mergeById(db.tutorials, remoteTuts, { updateIfNewer: true });
+      const nowMs = Date.now();
+      db.tutorials = db.tutorials.filter((t) => {
+        if (t.tutorUserId !== userId) return true;
+        if (remoteIds.has(t.id)) return true;
+        const createdMs = Date.parse(t.updatedAt || t.createdAt || '');
+        return !Number.isNaN(createdMs) && nowMs - createdMs < 30_000;
+      });
+    }
+
+    if (payRes.data) {
+      mergeById(
+        db.payments,
+        payRes.data.map((p) => ({
+          id: p.id,
+          reference: p.reference,
+          tutorUserId: p.tutor_user_id,
+          planId: p.plan_id,
+          planName: p.plan_name || '',
+          amountNgn: p.amount_ngn,
+          currency: 'NGN' as const,
+          gateway: p.gateway,
+          status: p.status,
+          authorizationUrl: p.authorization_url || undefined,
+          paidAt: p.paid_at || undefined,
+          verifiedAt: p.verified_at || undefined,
+          createdAt: p.created_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (!plansRes.error && plansRes.data && plansRes.data.length > 0) {
+      mergeById(
+        db.subscriptionPlans,
+        plansRes.data.map((p) => ({
+          id: p.id,
+          name: p.name,
+          slug: p.slug,
+          billingCycle: p.billing_cycle,
+          durationDays: p.duration_days,
+          priceNgn: p.price_ngn,
+          maxTutorials: typeof p.max_tutorials === 'number' && p.max_tutorials >= 1 ? p.max_tutorials : undefined,
+          description: p.description || '',
+          features: Array.isArray(p.features) ? p.features : [],
+          isActive: Boolean(p.is_active),
+          isRecommended: Boolean(p.is_recommended),
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (connsRes.data) {
+      mergeById(
+        db.tutorLearnerConnections,
+        connsRes.data.map((c) => ({
+          id: c.id,
+          tutorUserId: c.tutor_user_id,
+          tutorProfileId: c.tutor_profile_id,
+          tutorName: c.tutor_name || '',
+          learnerUserId: c.learner_user_id,
+          learnerName: c.learner_name || '',
+          learnerEmail: c.learner_email || '',
+          tutorialId: c.tutorial_id || undefined,
+          tutorialTitle: c.tutorial_title || undefined,
+          initiatedBy: c.initiated_by === 'learner' ? 'learner' : 'tutor',
+          learnerMessage: c.learner_message || undefined,
+          status: c.status,
+          invitedAt: c.invited_at,
+          respondedAt: c.responded_at || undefined,
+        }))
+      );
+    }
+
+    if (recsRes.data) {
+      mergeById(
+        db.learningRecords,
+        recsRes.data.map((r) => ({
+          id: r.id,
+          connectionId: r.connection_id,
+          tutorUserId: r.tutor_user_id,
+          tutorProfileId: r.tutor_profile_id || '',
+          tutorName: r.tutor_name || '',
+          learnerUserId: r.learner_user_id,
+          learnerName: r.learner_name || '',
+          tutorialId: r.tutorial_id || 'general',
+          tutorialTitle: r.tutorial_title || '',
+          status: r.status,
+          completedAt: r.completed_at || undefined,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }))
+      );
+    }
+
+    if (examsRes.data) {
+      mergeById(
+        db.examinations,
+        examsRes.data.map((e) => ({
+          id: e.id,
+          tutorUserId: e.tutor_user_id,
+          tutorProfileId: e.tutor_profile_id || '',
+          tutorName: e.tutor_name || '',
+          tutorialId: e.tutorial_id || 'general',
+          tutorialTitle: e.tutorial_title || '',
+          learningRecordId: e.learning_record_id,
+          learnerUserId: e.learner_user_id,
+          learnerName: e.learner_name || '',
+          title: e.title,
+          description: e.description || '',
+          passMarkPercent: e.pass_mark_percent,
+          durationMinutes: e.duration_minutes || undefined,
+          maxAttempts: e.max_attempts,
+          certificateEnabled: Boolean(e.certificate_enabled),
+          questionCount: e.question_count || 0,
+          totalMarks: e.total_marks || 0,
+          createdAt: e.created_at,
+          updatedAt: e.updated_at,
+        }))
+      );
+    }
+
+    if (resultsRes.data) {
+      mergeById(
+        db.examinationResults,
+        resultsRes.data.map((r) => ({
+          id: r.id,
+          examinationId: r.examination_id,
+          examinationTitle: r.examination_title || '',
+          attemptId: r.attempt_id,
+          learnerUserId: r.learner_user_id,
+          learnerName: r.learner_name || '',
+          tutorUserId: r.tutor_user_id,
+          score: r.score,
+          maxScore: r.max_score,
+          percentage: r.percentage,
+          passed: Boolean(r.passed),
+          attemptNumber: r.attempt_number,
+          gradedAt: r.graded_at,
+        }))
+      );
+    }
+
+    if (certsRes.data) {
+      mergeById(
+        db.certificates,
+        certsRes.data.map((c) => ({
+          id: c.id,
+          certificateNumber: c.certificate_number,
+          type: c.type,
+          status: c.status,
+          tutorUserId: c.tutor_user_id,
+          tutorProfileId: c.tutor_profile_id,
+          tutorName: c.tutor_name || '',
+          organizationName: c.organization_name || undefined,
+          tutorLogoUrl: c.tutor_logo_url || undefined,
+          tutorSignatureUrl: c.tutor_signature_url || undefined,
+          learnerUserId: c.learner_user_id,
+          learnerName: c.learner_name || '',
+          tutorialId: c.tutorial_id || undefined,
+          tutorialTitle: c.tutorial_title,
+          certificateTitle: c.certificate_title,
+          description: c.description || undefined,
+          template: (c.template || 'classic_blue') as Certificate['template'],
+          examinationId: c.examination_id || undefined,
+          examinationResultId: c.examination_result_id || undefined,
+          issuedAt: c.issued_at,
+          revokedAt: c.revoked_at || undefined,
+          revokeReason: c.revoke_reason || undefined,
+        }))
+      );
+    }
+
+    return true;
+  } catch {
+    return false;
   }
 }
 

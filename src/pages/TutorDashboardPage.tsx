@@ -60,6 +60,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const { user, authLoading, navigate, logout, refreshMe, toast, categories } = useApp();
   const [tab, setTab] = useState<TutorTab>(initialTab);
   const [loading, setLoading] = useState(true);
+  const [dashLoaded, setDashLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<TutorProfile | null>(null);
   const [activeSub, setActiveSub] = useState<SubscriptionRecord | null>(null);
@@ -180,22 +182,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     setTab(initialTab);
   }, [initialTab]);
 
+  const userId = user?.id || null;
+
   const loadAll = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
     setLoading(true);
+    setLoadError(null);
     try {
-      const [dashRes, tutRes, learnRes, examRes, certRes, subRes] = await Promise.all([
-        apiRequest('/api/tutor/dashboard'),
-        apiRequest('/api/tutor/tutorials'),
-        apiRequest('/api/tutor/learners'),
-        apiRequest('/api/tutor/examinations'),
-        apiRequest('/api/tutor/certificates'),
-        apiRequest('/api/tutor/subscription'),
-      ]);
-      setProfile(dashRes?.profile || null);
-      setActiveSub(dashRes?.activeSubscription || null);
+      const data = await apiRequest('/api/tutor/bootstrap');
+      setProfile(data?.profile || null);
+      setActiveSub(data?.activeSubscription || null);
       setStats(
-        dashRes?.stats || {
+        data?.stats || {
           publishedTutorials: 0,
           totalTutorials: 0,
           hiddenExpiredTutorials: 0,
@@ -205,21 +203,21 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           certificatesIssued: 0,
         }
       );
-      const nextTutorials = Array.isArray(tutRes?.tutorials) ? tutRes.tutorials : [];
+      const nextTutorials = Array.isArray(data?.tutorials) ? data.tutorials : [];
       setTutorials(nextTutorials);
-      setTutorialLimit(tutRes?.tutorialLimit ?? 0);
-      setTutorialsUsed(tutRes?.tutorialsUsed ?? nextTutorials.length);
-      setConnections(Array.isArray(learnRes?.connections) ? learnRes.connections : []);
-      setRecords(Array.isArray(learnRes?.records) ? learnRes.records : []);
-      setExams(Array.isArray(examRes?.examinations) ? examRes.examinations : []);
-      setCertificates(Array.isArray(certRes?.certificates) ? certRes.certificates : []);
-      setPlans(Array.isArray(subRes?.plans) ? subRes.plans : []);
-      setPayments(Array.isArray(subRes?.payments) ? subRes.payments : []);
-      setPaystackConfigured(Boolean(subRes?.paystackConfigured));
-      setSandboxAllowed(Boolean(subRes?.sandboxAllowed));
+      setTutorialLimit(data?.tutorialLimit ?? 0);
+      setTutorialsUsed(data?.tutorialsUsed ?? nextTutorials.length);
+      setConnections(Array.isArray(data?.connections) ? data.connections : []);
+      setRecords(Array.isArray(data?.records) ? data.records : []);
+      setExams(Array.isArray(data?.examinations) ? data.examinations : []);
+      setCertificates(Array.isArray(data?.certificates) ? data.certificates : []);
+      setPlans(Array.isArray(data?.plans) ? data.plans : []);
+      setPayments(Array.isArray(data?.payments) ? data.payments : []);
+      setPaystackConfigured(Boolean(data?.paystackConfigured));
+      setSandboxAllowed(Boolean(data?.sandboxAllowed));
 
-      if (dashRes?.profile) {
-        const p: TutorProfile = dashRes.profile;
+      if (data?.profile) {
+        const p: TutorProfile = data.profile;
         setProfForm({
           fullName: p.fullName || '',
           phone: p.phone || '',
@@ -238,20 +236,23 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           signatureUrl: p.signatureUrl || '',
         });
       }
+      setDashLoaded(true);
     } catch (err: any) {
-      toast(err?.message || 'Unable to load dashboard data right now. Please try refreshing.', 'error');
+      const msg = err?.message || 'Unable to load dashboard data right now. Please try again.';
+      setLoadError(msg);
+      toast(msg, 'error');
     } finally {
       setLoading(false);
     }
-  }, [user, toast]);
+  }, [userId, toast]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  // Always pull fresh admin-edited plan pricing & limits when opening Subscription & Billing
+  // Refresh admin-edited plan pricing & limits when switching to Subscription & Billing after initial load
   useEffect(() => {
-    if (!user || tab !== 'subscription') return;
+    if (!userId || !dashLoaded || tab !== 'subscription') return;
     apiRequest<{
       plans: SubscriptionPlan[];
       payments: PaymentRecord[];
@@ -260,14 +261,14 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       activeSubscription: SubscriptionRecord | null;
     }>('/api/tutor/subscription')
       .then((subRes) => {
-        setPlans(subRes.plans);
-        setPayments(subRes.payments);
-        setPaystackConfigured(subRes.paystackConfigured);
+        setPlans(Array.isArray(subRes.plans) ? subRes.plans : []);
+        setPayments(Array.isArray(subRes.payments) ? subRes.payments : []);
+        setPaystackConfigured(Boolean(subRes.paystackConfigured));
         setSandboxAllowed(Boolean(subRes.sandboxAllowed));
         setActiveSub(subRes.activeSubscription);
       })
       .catch(() => {});
-  }, [user, tab]);
+  }, [userId, dashLoaded, tab]);
 
   // Verify Paystack redirect callback if reference or trxref is in URL
   useEffect(() => {
@@ -597,7 +598,70 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     );
   }
 
-  if (!loading && (!profile || profile.status !== 'approved')) {
+  if (loading && !dashLoaded) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-3 space-y-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="h-10 rounded-xl bg-white border border-[#E2E8F0] animate-pulse" />
+            ))}
+          </div>
+          <div className="lg:col-span-9 space-y-4">
+            <div className="h-24 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] animate-pulse" />
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div key={n} className="h-24 rounded-2xl bg-white border border-[#E2E8F0] animate-pulse" />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError && !profile) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-14">
+        <EmptyState
+          icon={<RefreshCw className="w-6 h-6" />}
+          title="Could not load your Tutor Dashboard"
+          description={loadError}
+          action={
+            <button
+              type="button"
+              onClick={() => loadAll()}
+              className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+            >
+              Try Again
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!loading && dashLoaded && (!profile || profile.status !== 'approved')) {
+    if (user.isApprovedTutor && !profile) {
+      return (
+        <div className="max-w-2xl mx-auto px-4 py-14">
+          <EmptyState
+            icon={<RefreshCw className="w-6 h-6" />}
+            title="Syncing your approved tutor profile"
+            description="Your account is already approved as a tutor. Tap below to reload your profile details."
+            action={
+              <button
+                type="button"
+                onClick={() => loadAll()}
+                className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+              >
+                Reload Dashboard
+              </button>
+            }
+          />
+        </div>
+      );
+    }
     return (
       <div className="max-w-2xl mx-auto px-4 py-14">
         <EmptyState

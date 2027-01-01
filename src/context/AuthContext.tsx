@@ -100,26 +100,67 @@ function writeCachedUser(nextUser: UserPublic | null): void {
 
 function mergeUserPreserveTutorStatus(prev: UserPublic | null, next: UserPublic): UserPublic {
   if (prev && prev.id === next.id && prev.isApprovedTutor && !next.isApprovedTutor && next.tutorStatus !== 'suspended') {
-    return {
+    const merged: UserPublic = {
       ...next,
       isApprovedTutor: true,
       tutorStatus: prev.tutorStatus || 'approved',
     };
+    return merged;
+  }
+  if (
+    prev &&
+    prev.id === next.id &&
+    prev.email === next.email &&
+    prev.fullName === next.fullName &&
+    prev.role === next.role &&
+    prev.status === next.status &&
+    prev.avatarUrl === next.avatarUrl &&
+    prev.phone === next.phone &&
+    prev.state === next.state &&
+    prev.lga === next.lga &&
+    prev.city === next.city &&
+    prev.location === next.location &&
+    prev.isApprovedTutor === next.isApprovedTutor &&
+    prev.tutorStatus === next.tutorStatus &&
+    prev.hasActiveSubscription === next.hasActiveSubscription
+  ) {
+    return prev;
   }
   return next;
 }
+
+let inflightSyncToken: string | null = null;
+let inflightSyncPromise: Promise<{ token: string; user: UserPublic; unreadNotifications?: number }> | null = null;
 
 async function syncSupabaseSessionWithServer(
   accessToken: string,
   extraProfile?: { fullName?: string; phone?: string; state?: string; lga?: string; city?: string }
 ): Promise<{ token: string; user: UserPublic; unreadNotifications?: number }> {
-  return apiRequest<{ token: string; user: UserPublic; unreadNotifications?: number }>('/api/auth/supabase/sync', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(extraProfile || {}),
-  });
+  const hasExtra = Boolean(extraProfile && Object.keys(extraProfile).length > 0);
+  if (!hasExtra && inflightSyncPromise && inflightSyncToken === accessToken) {
+    return inflightSyncPromise;
+  }
+  const reqPromise = apiRequest<{ token: string; user: UserPublic; unreadNotifications?: number }>(
+    '/api/auth/supabase/sync',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(extraProfile || {}),
+    }
+  );
+  if (!hasExtra) {
+    inflightSyncToken = accessToken;
+    inflightSyncPromise = reqPromise.finally(() => {
+      if (inflightSyncToken === accessToken) {
+        inflightSyncToken = null;
+        inflightSyncPromise = null;
+      }
+    });
+    return inflightSyncPromise;
+  }
+  return reqPromise;
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {

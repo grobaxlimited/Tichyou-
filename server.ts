@@ -39,6 +39,7 @@ import {
   hydrateFromSupabaseIfAvailable,
   refreshPaymentByReferenceFromSupabase,
   refreshSubscriptionPlansFromSupabase,
+  refreshTutorBootstrapDataFromSupabase,
   refreshTutorialsFromSupabase,
   refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
@@ -1764,6 +1765,83 @@ app.post('/api/subscriptions/verify', requireAuth, async (req: AuthedRequest, re
 });
 
 // ---------- TUTOR DASHBOARD & MANAGEMENT ----------
+// Combined fast bootstrap endpoint: loads the entire Tutor Dashboard in one roundtrip
+app.get('/api/tutor/bootstrap', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const db = getDb();
+  const user = req.user!;
+  await refreshTutorBootstrapDataFromSupabase(db, user.id);
+  runSubscriptionLifecycleSweep();
+
+  const profile = db.tutorProfiles.find((p) => p.userId === user.id) || null;
+  const activeSub = getActiveSubscription(user.id);
+  const usage = getTutorTutorialUsage(user.id);
+  const myTutorials = db.tutorials
+    .filter((t) => t.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  const connections = db.tutorLearnerConnections
+    .filter((c) => c.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.invitedAt).getTime() - new Date(a.invitedAt).getTime());
+  const records = db.learningRecords
+    .filter((r) => r.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const exams = db.examinations
+    .filter((e) => e.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map((e) => {
+      const myResults = db.examinationResults
+        .filter((r) => r.examinationId === e.id)
+        .sort((a, b) => b.percentage - a.percentage);
+      const hasCertificate = db.certificates.some(
+        (c) => c.examinationId === e.id && c.status === 'valid'
+      );
+      return {
+        ...e,
+        bestResult: myResults[0] || null,
+        attemptCount: db.examinationAttempts.filter((a) => a.examinationId === e.id).length,
+        hasCertificate,
+      };
+    });
+  const certificates = db.certificates
+    .filter((c) => c.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+  const payments = db.payments
+    .filter((p) => p.tutorUserId === user.id)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const subscriptionHistory = db.subscriptions.filter((s) => s.tutorUserId === user.id);
+  const paystack = getPaystackStatus();
+
+  res.json({
+    profile,
+    activeSubscription: activeSub,
+    stats: {
+      publishedTutorials: myTutorials.filter((t) => t.status === 'published').length,
+      totalTutorials: myTutorials.length,
+      hiddenExpiredTutorials: myTutorials.filter((t) => t.status === 'inactive_expired').length,
+      learners: connections.filter((c) => c.status === 'accepted').length,
+      completedTutorials: records.filter((r) => r.status === 'completed').length,
+      examinations: exams.length,
+      certificatesIssued: certificates.length,
+    },
+    recentTutorials: myTutorials.slice(0, 5),
+    tutorials: myTutorials,
+    hasActiveSubscription: Boolean(usage.activeSub),
+    tutorialLimit: usage.limit,
+    tutorialsUsed: usage.used,
+    tutorialsRemaining: usage.remaining,
+    connections,
+    records,
+    examinations: exams,
+    certificates,
+    plans: db.subscriptionPlans.filter((p) => p.isActive),
+    payments,
+    subscriptionHistory,
+    paystackConfigured: paystack.configured,
+    paystackMode: paystack.mode,
+    sandboxAllowed: paystack.sandboxAllowed,
+  });
+});
+
 app.get('/api/tutor/dashboard', requireAuth, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
@@ -3840,7 +3918,7 @@ export function initializeBackend(): Promise<void> {
           // Allow the next serverless request to retry hydration if Supabase was briefly unreachable
           backendInitPromise = null;
         }
-        const schemaStatus = await checkSupabaseSchemaReady(true);
+        const schemaStatus = await checkSupabaseSchemaReady(false);
         if (schemaStatus.tablesReady) {
           console.log(`Supabase PostgreSQL persistence active (${schemaStatus.storageMode}).`);
           if (schemaStatus.hasServerKey) {

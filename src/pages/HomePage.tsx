@@ -33,6 +33,7 @@ import {
   getStateNames,
 } from '../lib/locations';
 import { TutorCard } from '../components/ui/TutorCard';
+import { RecentCertificatesCarousel } from '../components/home/RecentCertificatesCarousel';
 
 function getSkillIcon(name: string) {
   switch (name) {
@@ -663,6 +664,9 @@ export function HomePage() {
             </button>
           </section>
         ) : null}
+
+        {/* 10. RECENTLY ISSUED CERTIFICATES CAROUSEL (Home page only) */}
+        <RecentCertificatesCarousel />
       </div>
     </main>
   );

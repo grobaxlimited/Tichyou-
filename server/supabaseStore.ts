@@ -2370,3 +2370,64 @@ export async function refreshTutorBootstrapDataFromSupabase(
   }
 }
 
+/**
+ * Fetches the most recent valid issued certificates from Supabase PostgreSQL
+ * so the home page certificate carousel always reflects live newly issued certificates
+ * across local and Vercel serverless deployments.
+ */
+export async function refreshPublicCertificatesFromSupabase(
+  db: DatabaseSchema,
+  limit = 50
+): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+  try {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    const { data, error } = await adminClient
+      .from('certificates')
+      .select('*')
+      .eq('status', 'valid')
+      .order('issued_at', { ascending: false })
+      .limit(safeLimit);
+
+    if (error || !data) return false;
+
+    const remoteCerts: Certificate[] = data.map((c) => ({
+      id: c.id,
+      certificateNumber: c.certificate_number,
+      type: c.type,
+      status: c.status,
+      tutorUserId: c.tutor_user_id,
+      tutorProfileId: c.tutor_profile_id,
+      tutorName: c.tutor_name || '',
+      organizationName: c.organization_name || undefined,
+      tutorLogoUrl: c.tutor_logo_url || undefined,
+      tutorSignatureUrl: c.tutor_signature_url || undefined,
+      learnerUserId: c.learner_user_id,
+      learnerName: c.learner_name || '',
+      tutorialId: c.tutorial_id || undefined,
+      tutorialTitle: c.tutorial_title,
+      certificateTitle: c.certificate_title,
+      description: c.description || undefined,
+      template: (c.template || 'classic_blue') as Certificate['template'],
+      examinationId: c.examination_id || undefined,
+      examinationResultId: c.examination_result_id || undefined,
+      issuedAt: c.issued_at,
+      revokedAt: c.revoked_at || undefined,
+      revokeReason: c.revoke_reason || undefined,
+    }));
+
+    mergeById(db.certificates, remoteCerts);
+    // Keep statuses in sync if a previously cached certificate was revoked elsewhere
+    const remoteStatusById = new Map(remoteCerts.map((c) => [c.id, c.status]));
+    for (const existing of db.certificates) {
+      const remoteStatus = remoteStatusById.get(existing.id);
+      if (remoteStatus && existing.status !== remoteStatus) {
+        existing.status = remoteStatus;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

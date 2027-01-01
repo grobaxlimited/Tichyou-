@@ -40,6 +40,7 @@ import {
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
   refreshPaymentByReferenceFromSupabase,
+  refreshPublicCertificatesFromSupabase,
   refreshSubscriptionPlansFromSupabase,
   refreshTutorBootstrapDataFromSupabase,
   refreshTutorialsFromSupabase,
@@ -936,6 +937,36 @@ app.get('/api/tutors/:profileId', async (req, res) => {
     available: profile.status === 'approved' && Boolean(activeSub),
     locked: false,
   });
+});
+
+app.get('/api/certificates/recent', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const db = getDb();
+  try {
+    await refreshPublicCertificatesFromSupabase(db, 50);
+  } catch {
+    // Fall back to in-memory certificates if Supabase refresh fails transiently
+  }
+  const userById = new Map(db.users.map((u) => [u.id, u]));
+  const certificates = db.certificates
+    .filter((c) => c.status === 'valid')
+    .sort((a, b) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime())
+    .slice(0, 50)
+    .map((c) => ({
+      id: c.id,
+      certificateNumber: c.certificateNumber,
+      type: c.type,
+      learnerName: c.learnerName,
+      learnerAvatarUrl: userById.get(c.learnerUserId)?.avatarUrl || undefined,
+      tutorName: c.tutorName,
+      organizationName: c.organizationName,
+      tutorLogoUrl: c.tutorLogoUrl,
+      tutorialTitle: c.tutorialTitle,
+      certificateTitle: c.certificateTitle,
+      template: c.template || 'classic_blue',
+      issuedAt: c.issuedAt,
+    }));
+  res.json({ certificates });
 });
 
 app.get('/api/certificates/verify/:code', (req, res) => {

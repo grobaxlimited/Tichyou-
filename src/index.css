@@ -230,12 +230,49 @@ textarea {
   transition: background-color 200ms ease, border-color 200ms ease, color 160ms ease;
 }
 
+@keyframes grobaax-cert-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.cert-marquee-mask {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+}
+
+.cert-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: grobaax-cert-marquee var(--cert-marquee-duration, 34s) linear infinite;
+}
+
+.cert-marquee-mask:hover .cert-marquee-track,
+.cert-marquee-mask:focus-within .cert-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .cert-marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .cert-marquee-mask {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }
+

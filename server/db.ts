@@ -368,6 +368,26 @@ export function redactContactDetails(text: string): string {
     .trim();
 }
 
+export function sanitizeLettersOnly(text: string): string {
+  return (text || '')
+    .replace(/[^A-Za-z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function containsBlockedContactHint(text: string): boolean {
+  const lower = (text || '').toLowerCase();
+  const blockedPhrasePattern =
+    /\b(?:whatsapp|watsapp|whatsap|watsp|whtsp|telegram|instagram|insta|facebook|tiktok|twitter|snapchat|gmail|yahoo|outlook|hotmail|email|dot\s*com|dot\s*ng|call\s*me|text\s*me|dm\s*me|inbox\s*me|reach\s*me|contact\s*me|message\s*me|my\s*number|phone\s*number|chat\s*me|ping\s*me)\b/i;
+  if (blockedPhrasePattern.test(lower)) return true;
+
+  // Catch spelled-out phone numbers (e.g. "zero eight zero three...")
+  const digitWords = lower.match(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|oh|nought)\b/g);
+  if (digitWords && digitWords.length >= 3) return true;
+
+  return false;
+}
+
 export function toPublicUser(user: UserEntity): UserPublic {
   const db = getDb();
   const tutorProfile = db.tutorProfiles.find((t) => t.userId === user.id);
@@ -472,7 +492,9 @@ export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {
       id: tut.id,
       tutorProfileId: 'locked',
       tutorUserId: '',
-      title: redactContactDetails(tut.title),
+      title: containsBlockedContactHint(tut.title)
+        ? 'Tutorial Preview'
+        : sanitizeLettersOnly(tut.title) || 'Tutorial Preview',
       category: tut.category,
       educationLevel: tut.educationLevel,
       examTypes: tut.examTypes,

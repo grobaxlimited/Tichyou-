@@ -686,12 +686,20 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   }
 
   const handleSaveTutorial = async (desiredStatus: 'published' | 'draft') => {
+    const cleanedTitle = activeSub
+      ? tutForm.title.trim()
+      : tutForm.title.replace(/[^A-Za-z\s]/g, '').replace(/\s+/g, ' ').trim();
+    if (!activeSub && !cleanedTitle) {
+      toast('Please enter a tutorial title using letters only (no numbers or symbols).', 'error');
+      return;
+    }
     setSavingTut(true);
     try {
       const payload = activeSub
         ? tutForm
         : {
             ...tutForm,
+            title: cleanedTitle,
             shortDescription: '',
             detailedDescription: '',
             skillsCovered: '',
@@ -1124,14 +1132,30 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
 
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Tutorial Title *</label>
+                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">
+                    Tutorial Title * {!activeSub && <span className="text-xs font-medium text-[#64748B]">(Letters only)</span>}
+                  </label>
                   <input
                     required
                     value={tutForm.title}
-                    onChange={(e) => setTutForm((p) => ({ ...p, title: e.target.value }))}
-                    placeholder="e.g. Beginner Fashion Design & Sewing"
+                    onChange={(e) => {
+                      const nextVal = activeSub
+                        ? e.target.value
+                        : e.target.value.replace(/[^A-Za-z\s]/g, '').replace(/\s{2,}/g, ' ');
+                      setTutForm((p) => ({ ...p, title: nextVal }));
+                    }}
+                    placeholder={
+                      activeSub
+                        ? 'e.g. Beginner Fashion Design & Sewing'
+                        : 'e.g. Beginner Fashion Design and Sewing'
+                    }
                     className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                   />
+                  {!activeSub && (
+                    <p className="text-xs text-[#64748B] mt-1">
+                      Only letters and spaces are allowed on the Free plan (no numbers, symbols, or contact words).
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1208,10 +1232,17 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                               required
                               type="text"
                               value={tutForm.category}
-                              onChange={(e) =>
-                                setTutForm((p) => ({ ...p, category: e.target.value, subject: e.target.value }))
+                              onChange={(e) => {
+                                const nextVal = activeSub
+                                  ? e.target.value
+                                  : e.target.value.replace(/[^A-Za-z\s]/g, '').replace(/\s{2,}/g, ' ');
+                                setTutForm((p) => ({ ...p, category: nextVal, subject: nextVal }));
+                              }}
+                              placeholder={
+                                activeSub
+                                  ? 'Enter custom subject or skill'
+                                  : 'Enter subject or skill (letters only)'
                               }
-                              placeholder="Enter custom subject or skill"
                               className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                             />
                           )}
@@ -1871,7 +1902,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-[#F8FAFF] border border-[#BFDBFE] p-5">
+                <div className="rounded-2xl bg-[#F8FAFF] dark:bg-transparent border border-[#BFDBFE] p-5">
                   <p className="text-sm font-bold text-[#0B47A1]">Current Plan: Free (Limited Preview)</p>
                   <p className="text-xs text-[#4A5A73] mt-1 leading-relaxed">
                     You can add tutorials on the Free plan ({tutorialsUsed} / {tutorialLimit || 3} used), but learners <strong>cannot see your name, photo, or profile</strong> and <strong>cannot book or contact you on WhatsApp</strong> until you upgrade to Starter or Pro.
@@ -1901,7 +1932,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                         plan.isRecommended
                           ? 'bg-white border-2 border-[#1769E8] shadow-sm'
                           : isFree
-                          ? 'bg-[#F8FAFF] border border-[#D8E6FF]'
+                          ? 'bg-[#F8FAFF] dark:bg-transparent border border-[#D8E6FF]'
                           : 'bg-white border border-[#E2E8F0]'
                       }`}
                     >
@@ -1938,7 +1969,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                         <button
                           type="button"
                           disabled
-                          className="mt-6 w-full py-3 rounded-xl text-sm font-bold bg-[#E8F1FF] text-[#4A5A73] cursor-not-allowed"
+                          className="mt-6 w-full py-3 rounded-xl text-sm font-bold bg-[#E8F1FF] text-[#4A5A73] border border-[#BFDBFE] dark:bg-[#1769E8]/15 dark:text-[#93C5FD] dark:border-[#2E4266] cursor-not-allowed"
                         >
                           {isCurrentFree ? 'Active Free Plan' : 'Default Free Tier'}
                         </button>

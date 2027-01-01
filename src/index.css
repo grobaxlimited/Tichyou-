@@ -73,7 +73,8 @@ html.dark .bg-\[\#F8FAFC\] {
   background-color: #16223A;
 }
 
-html.dark .bg-\[\#F3F5F8\]\/60 {
+html.dark .bg-\[\#F3F5F8\]\/60,
+html.dark .bg-\[\#F8FAFF\] {
   background-color: transparent;
 }
 

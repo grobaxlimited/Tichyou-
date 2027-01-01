@@ -15,6 +15,8 @@ import {
   getDb,
   getPublicVisibleTutorials,
   getTutorTutorialUsage,
+  sanitizeLettersOnly,
+  containsBlockedContactHint,
   hasAdminConfigured,
   purgeAllMockUserData,
   reactivateEligibleTutorTutorials,
@@ -2131,6 +2133,27 @@ app.post('/api/tutor/tutorials', requireAuth, async (req: AuthedRequest, res: Re
     });
     return;
   }
+  if (!isPaidPlan) {
+    if (!/^[A-Za-z\s]+$/.test(title)) {
+      res.status(400).json({
+        error: 'On the Free plan, the tutorial title can contain letters and spaces only (no numbers or symbols).',
+      });
+      return;
+    }
+    if (containsBlockedContactHint(title)) {
+      res.status(400).json({
+        error: 'Contact details, spelled-out numbers, and social media terms are not allowed in the tutorial title on the Free plan.',
+      });
+      return;
+    }
+    const isExistingCategory = db.categories.some((c) => c.name.toLowerCase() === category.toLowerCase());
+    if (!isExistingCategory && (!/^[A-Za-z\s]+$/.test(category) || containsBlockedContactHint(category))) {
+      res.status(400).json({
+        error: 'On the Free plan, a custom subject or category can contain letters and spaces only (no numbers, symbols, or contact words).',
+      });
+      return;
+    }
+  }
   if (!['online', 'physical', 'both'].includes(teachingMode)) {
     res.status(400).json({ error: 'Please select online, physical, or both.' });
     return;
@@ -2208,8 +2231,35 @@ app.put('/api/tutor/tutorials/:id', requireAuth, async (req: AuthedRequest, res:
   }
   const isPaidPlan = Boolean(getActiveSubscription(req.user!.id));
   const previous = { ...tut };
-  if (typeof req.body?.title === 'string' && req.body.title.trim()) tut.title = safeText(req.body.title, 140);
-  if (typeof req.body?.category === 'string' && req.body.category.trim()) tut.category = safeText(req.body.category, 80);
+  if (typeof req.body?.title === 'string' && req.body.title.trim()) {
+    const nextTitle = safeText(req.body.title, 140);
+    if (!isPaidPlan) {
+      if (!/^[A-Za-z\s]+$/.test(nextTitle)) {
+        res.status(400).json({
+          error: 'On the Free plan, the tutorial title can contain letters and spaces only (no numbers or symbols).',
+        });
+        return;
+      }
+      if (containsBlockedContactHint(nextTitle)) {
+        res.status(400).json({
+          error: 'Contact details, spelled-out numbers, and social media terms are not allowed in the tutorial title on the Free plan.',
+        });
+        return;
+      }
+    }
+    tut.title = isPaidPlan ? nextTitle : sanitizeLettersOnly(nextTitle);
+  }
+  if (typeof req.body?.category === 'string' && req.body.category.trim()) {
+    const nextCat = safeText(req.body.category, 80);
+    const isExistingCategory = db.categories.some((c) => c.name.toLowerCase() === nextCat.toLowerCase());
+    if (!isPaidPlan && !isExistingCategory && (!/^[A-Za-z\s]+$/.test(nextCat) || containsBlockedContactHint(nextCat))) {
+      res.status(400).json({
+        error: 'On the Free plan, a custom subject or category can contain letters and spaces only (no numbers, symbols, or contact words).',
+      });
+      return;
+    }
+    tut.category = nextCat;
+  }
   if (typeof req.body?.subject === 'string') tut.subject = safeText(req.body.subject, 80) || undefined;
   const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
   if (req.body?.educationLevel && validLevels.includes(req.body.educationLevel)) tut.educationLevel = req.body.educationLevel;

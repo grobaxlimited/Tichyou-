@@ -921,13 +921,38 @@ export async function syncDatabaseToSupabase(
     syncedTables,
     errors
   );
-  await upsertBatch(
-    client,
-    'notifications',
-    db.notifications.filter((n) => validUserIds.has(n.userId)).map(toNotificationRow),
-    syncedTables,
-    errors
-  );
+  {
+    const notifRows = db.notifications.filter((n) => validUserIds.has(n.userId));
+    if (notifRows.length > 0) {
+      try {
+        const { error: insertErr } = await client
+          .from('notifications')
+          .upsert(notifRows.map(toNotificationRow), {
+            onConflict: 'id',
+            ignoreDuplicates: true,
+          });
+        if (insertErr) {
+          errors.push({ table: 'notifications', message: insertErr.message });
+        } else {
+          syncedTables.push('notifications');
+        }
+        const readIds = notifRows.filter((n) => n.isRead).map((n) => n.id);
+        for (let i = 0; i < readIds.length; i += 200) {
+          const chunk = readIds.slice(i, i + 200);
+          await client
+            .from('notifications')
+            .update({ is_read: true })
+            .in('id', chunk)
+            .eq('is_read', false);
+        }
+      } catch (err) {
+        errors.push({
+          table: 'notifications',
+          message: err instanceof Error ? err.message : 'Unexpected notifications sync failure.',
+        });
+      }
+    }
+  }
   await upsertBatch(client, 'reports', db.reports.map(toReportRow), syncedTables, errors);
   await upsertBatch(client, 'audit_logs', db.auditLogs.map(toAuditLogRow), syncedTables, errors);
 
@@ -1461,9 +1486,9 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
       );
     }
     if (notifsRes.data) {
-      mergedCount += mergeById(
-        db.notifications,
-        notifsRes.data.map((n) => ({
+      const localById = new Map(db.notifications.map((item) => [item.id, item]));
+      for (const n of notifsRes.data) {
+        const mapped: NotificationItem = {
           id: n.id,
           userId: n.user_id,
           type: n.type,
@@ -1472,8 +1497,17 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           isRead: Boolean(n.is_read),
           actionRoute: n.action_route || undefined,
           createdAt: n.created_at,
-        }))
-      );
+        };
+        const existing = localById.get(mapped.id);
+        if (!existing) {
+          db.notifications.push(mapped);
+          localById.set(mapped.id, mapped);
+          mergedCount += 1;
+        } else if (mapped.isRead && !existing.isRead) {
+          existing.isRead = true;
+          mergedCount += 1;
+        }
+      }
       db.notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     if (reportsRes.data) {
@@ -2431,3 +2465,91 @@ export async function refreshPublicCertificatesFromSupabase(
     return false;
   }
 }
+
+/**
+ * Fetches a user's latest notifications directly from Supabase PostgreSQL.
+ * Preserves read state monotonically so a notification marked read never flips back to unread.
+ */
+export async function refreshUserNotificationsFromSupabase(
+  db: DatabaseSchema,
+  userId: string
+): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient || !userId) return false;
+  try {
+    const { data, error } = await adminClient
+      .from('notifications')
+      .select('id, user_id, type, title, message, is_read, action_route, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error || !data) return false;
+
+    const localById = new Map(db.notifications.map((item) => [item.id, item]));
+    for (const n of data) {
+      const mapped: NotificationItem = {
+        id: n.id,
+        userId: n.user_id,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        isRead: Boolean(n.is_read),
+        actionRoute: n.action_route || undefined,
+        createdAt: n.created_at,
+      };
+      const existing = localById.get(mapped.id);
+      if (!existing) {
+        db.notifications.push(mapped);
+        localById.set(mapped.id, mapped);
+      } else if (mapped.isRead && !existing.isRead) {
+        existing.isRead = true;
+      }
+    }
+    db.notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Immediately marks a single notification as read in Supabase PostgreSQL
+ * so serverless cold starts and cross-device refreshes keep it read permanently.
+ */
+export async function markNotificationReadInSupabase(
+  notificationId: string,
+  userId: string
+): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient || !notificationId || !userId) return false;
+  try {
+    const { error } = await adminClient
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId)
+      .eq('user_id', userId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Immediately marks all unread notifications for a user as read in Supabase PostgreSQL.
+ */
+export async function markAllNotificationsReadInSupabase(userId: string): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient || !userId) return false;
+  try {
+    const { error } = await adminClient
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', userId)
+      .eq('is_read', false);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+

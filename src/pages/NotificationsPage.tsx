@@ -30,9 +30,13 @@ export function NotificationsPage() {
 
   const markRead = async (item: NotificationItem) => {
     if (!item.isRead) {
-      await apiRequest(`/api/notifications/${item.id}/read`, { method: 'POST' });
       setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)));
-      refreshMe();
+      try {
+        await apiRequest(`/api/notifications/${item.id}/read`, { method: 'POST' });
+        await refreshMe();
+      } catch {
+        // Keep optimistic read state on transient error; server sync retries on next load
+      }
     }
     if (item.actionRoute) {
       navigate(item.actionRoute);
@@ -40,9 +44,13 @@ export function NotificationsPage() {
   };
 
   const markAllRead = async () => {
-    await apiRequest('/api/notifications/read-all', { method: 'POST' });
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    refreshMe();
+    try {
+      await apiRequest('/api/notifications/read-all', { method: 'POST' });
+      await refreshMe();
+    } catch {
+      // Keep optimistic read state
+    }
   };
 
   if (!user) {

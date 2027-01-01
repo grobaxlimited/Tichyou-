@@ -39,11 +39,14 @@ import {
   checkSupabaseSchemaReady,
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
+  markAllNotificationsReadInSupabase,
+  markNotificationReadInSupabase,
   refreshPaymentByReferenceFromSupabase,
   refreshPublicCertificatesFromSupabase,
   refreshSubscriptionPlansFromSupabase,
   refreshTutorBootstrapDataFromSupabase,
   refreshTutorialsFromSupabase,
+  refreshUserNotificationsFromSupabase,
   refreshUserTutorStateFromSupabase,
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
@@ -1157,7 +1160,10 @@ app.post('/api/auth/supabase/sync', async (req: Request, res: Response) => {
     return;
   }
 
-  await refreshUserTutorStateFromSupabase(getDb(), result.user.id);
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(getDb(), result.user.id),
+    refreshUserNotificationsFromSupabase(getDb(), result.user.id),
+  ]);
   const unreadNotifications = getDb().notifications.filter(
     (n) => n.userId === result.user.id && !n.isRead
   ).length;
@@ -1168,7 +1174,10 @@ app.post('/api/auth/supabase/sync', async (req: Request, res: Response) => {
 app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
   res.setHeader('Cache-Control', 'no-store');
-  await refreshUserTutorStateFromSupabase(db, req.user!.id);
+  await Promise.all([
+    refreshUserTutorStateFromSupabase(db, req.user!.id),
+    refreshUserNotificationsFromSupabase(db, req.user!.id),
+  ]);
   const unreadNotifications = db.notifications.filter((n) => n.userId === req.user!.id && !n.isRead).length;
   res.json({ user: toPublicUser(req.user!), unreadNotifications });
 });
@@ -1324,9 +1333,10 @@ app.post('/api/auth/admin/verify-session', async (req: Request, res: Response) =
 });
 
 // ---------- NOTIFICATIONS ----------
-app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/notifications', requireAuth, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshUserNotificationsFromSupabase(db, req.user!.id);
   const list = db.notifications
     .filter((n) => n.userId === req.user!.id)
     .slice()
@@ -1335,23 +1345,34 @@ app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) =
   res.json({ notifications: list });
 });
 
-app.post('/api/notifications/:id/read', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/notifications/:id/read', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const item = db.notifications.find((n) => n.id === req.params.id && n.userId === req.user!.id);
   if (item) {
     item.isRead = true;
     saveDb();
   }
-  res.json({ ok: true });
+  await markNotificationReadInSupabase(req.params.id, req.user!.id);
+  const unreadNotifications = db.notifications.filter(
+    (n) => n.userId === req.user!.id && !n.isRead
+  ).length;
+  res.json({ ok: true, unreadNotifications });
 });
 
-app.post('/api/notifications/read-all', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/notifications/read-all', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  let changed = false;
   for (const n of db.notifications) {
-    if (n.userId === req.user!.id) n.isRead = true;
+    if (n.userId === req.user!.id && !n.isRead) {
+      n.isRead = true;
+      changed = true;
+    }
   }
-  saveDb();
-  res.json({ ok: true });
+  if (changed) saveDb();
+  await markAllNotificationsReadInSupabase(req.user!.id);
+  res.json({ ok: true, unreadNotifications: 0 });
 });
 
 // ---------- TUTOR APPLICATIONS (FREE) ----------

@@ -10,6 +10,7 @@ import {
   GraduationCap,
   Loader2,
   LogOut,
+  Plus,
   Settings,
   User,
   Users,
@@ -194,7 +195,7 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
         applyUserUpdate(res.user);
       }
       if (res?.autoApproved || res?.application?.status === 'approved' || res?.user?.isApprovedTutor) {
-        toast('Your tutor profile is approved! Opening your Tutor Dashboard.', 'success');
+        toast('Your tutor profile is approved! Next step: add your first tutorial so learners can find you.', 'success');
         await refreshMe();
         navigate('/tutor');
         return;
@@ -411,16 +412,26 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                       <CheckCircle2 className="w-5 h-5 text-[#1769E8]" /> Your tutor profile is approved
                     </h2>
                     <p className="text-sm text-[#4A5A73] mt-1">
-                      Open your Tutor Dashboard to publish tutorials, connect with learners, create exams, and award certificates.
+                      <strong>Important:</strong> Add at least one tutorial so learners can find and see your listing in search results.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/tutor')}
-                    className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
-                  >
-                    Tutor Dashboard
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor/add')}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add First Tutorial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor')}
+                      className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
+                    >
+                      Tutor Dashboard
+                    </button>
+                  </div>
                 </div>
               ) : latestApp?.status === 'pending' || user.tutorStatus === 'pending' ? (
                 <div className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-6">
@@ -516,20 +527,32 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
               </p>
 
               {tutorProfile?.status === 'approved' || user.isApprovedTutor ? (
-                <div className="mt-6 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-6 space-y-3">
-                  <p className="text-base font-bold text-[#0B47A1] flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5" /> Approved Tutor
-                  </p>
-                  <p className="text-sm text-[#334155]">
-                    Your application has been approved! Access your Tutor Dashboard to manage your tutorials, learners, examinations, and certificates.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/tutor')}
-                    className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
-                  >
-                    Go to Tutor Dashboard
-                  </button>
+                <div className="mt-6 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-6 space-y-4">
+                  <div className="space-y-2">
+                    <p className="text-base font-bold text-[#0B47A1] flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5" /> Approved Tutor
+                    </p>
+                    <p className="text-sm text-[#334155]">
+                      Your account is approved! <strong>Next step:</strong> Learners can only find you in search results after you publish at least one tutorial.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor/add')}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Your First Tutorial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor')}
+                      className="px-5 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] cursor-pointer"
+                    >
+                      Go to Tutor Dashboard
+                    </button>
+                  </div>
                 </div>
               ) : tutorProfile?.status === 'suspended' ? (
                 <div className="mt-6 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-6">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Award,
   BookOpen,
   Building2,
@@ -12,6 +13,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  EyeOff,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -1024,10 +1026,10 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const incomingRequests = connections.filter((c) => c.status === 'pending' && c.initiatedBy === 'learner');
   const outgoingInvites = connections.filter((c) => c.status === 'pending' && c.initiatedBy !== 'learner');
 
-  const navItems: Array<{ id: TutorTab; label: string; icon: React.ReactNode; badge?: number }> = [
+  const navItems: Array<{ id: TutorTab; label: string; icon: React.ReactNode; badge?: number; badgeText?: string }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'add', label: 'Add Tutorial', icon: <Plus className="w-4 h-4" /> },
+    { id: 'add', label: 'Add Tutorial', icon: <Plus className="w-4 h-4" />, badgeText: stats.totalTutorials === 0 ? 'Start' : undefined },
     { id: 'tutorials', label: 'My Tutorials', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'learners', label: 'My Learners', icon: <Users className="w-4 h-4" />, badge: incomingRequests.length },
     { id: 'examinations', label: 'Examinations', icon: <ClipboardCheck className="w-4 h-4" /> },
@@ -1078,6 +1080,10 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
                   {item.badge}
                 </span>
+              ) : item.badgeText ? (
+                <span className="px-2 py-0.5 rounded-full bg-[#1769E8] text-white text-[10px] font-bold tracking-wide">
+                  {item.badgeText}
+                </span>
               ) : null}
             </button>
           ))}
@@ -1100,37 +1106,151 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 <p className="text-sm text-[#5A6B85] mt-1">Manage your tutoring activities, learners, exams, and certificates.</p>
               </div>
 
-              <div className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 className="w-6 h-6 text-[#1769E8] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-base font-bold text-[#172B4D]">Your profile is approved!</p>
-                    <p className="text-sm text-[#4A5A73] mt-0.5">
+              {stats.totalTutorials === 0 ? (
+                <div className="rounded-2xl bg-[#F1F6FF] border border-[#BFDBFE] p-5 sm:p-6 space-y-5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#1769E8] text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold uppercase tracking-wide text-[#1769E8]">
+                        Action needed · Not visible to learners yet
+                      </p>
+                      <h2 className="text-lg sm:text-xl font-extrabold text-[#172B4D] mt-1">
+                        You&apos;re approved — now add your first tutorial to be seen
+                      </h2>
+                      <p className="text-sm text-[#4A5A73] mt-1 leading-relaxed">
+                        Registering activates your tutor account, <strong>but learners can only find and see you in search results after you publish at least one tutorial.</strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-xl bg-white border border-[#D8E6FF] p-3.5 flex items-start gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-[#1769E8] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0B47A1]">Step 1 · Done</p>
+                        <p className="text-sm font-semibold text-[#172B4D] mt-0.5">Tutor account approved</p>
+                        <p className="text-xs text-[#64748B] mt-0.5">Your workspace is unlocked.</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => goToAddTutorial(true)}
+                      className="rounded-xl bg-white border-2 border-[#1769E8] p-3.5 flex items-start gap-2.5 text-left hover:bg-[#F5F8FF] transition-colors cursor-pointer"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        2
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#1769E8]">Step 2 · Next step</p>
+                        <p className="text-sm font-bold text-[#172B4D] mt-0.5">Add your first tutorial</p>
+                        <p className="text-xs text-[#5A6B85] mt-0.5">Required so learners can find you.</p>
+                      </div>
+                    </button>
+
+                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#DCEAFE] text-[#0B47A1] text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        3
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#64748B]">Step 3 · Go live</p>
+                        <p className="text-sm font-semibold text-[#172B4D] mt-0.5">Get seen by learners</p>
+                        <p className="text-xs text-[#64748B] mt-0.5">Appear in search &amp; receive requests.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => goToAddTutorial(true)}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Add Your First Tutorial
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      {!activeSub ? (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('subscription')}
+                          className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
+                        >
+                          View Plans
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('profile')}
+                          className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
+                        >
+                          Complete Profile
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#4A5A73] sm:text-right max-w-sm">
                       {activeSub
-                        ? `${activeSub.planName} subscription active until ${formatDate(activeSub.expiresAt)}. Learners can view your full profile, book, and contact you on WhatsApp.`
-                        : `You are on the Free plan (${tutorialsUsed}/${tutorialLimit || 3} tutorials). Your tutorials show as limited previews without your identity, booking, or WhatsApp until you upgrade to Starter or Pro.`}
+                        ? `${activeSub.planName} is active — once published, learners see your full profile, WhatsApp & booking.`
+                        : `Free plan allows up to ${tutorialLimit || 3} preview tutorials. Upgrade to Starter or Pro to show your name, photo, WhatsApp & booking.`}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => goToAddTutorial(true)}
-                    className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
-                  >
-                    Add Tutorial
-                  </button>
-                  {!activeSub && (
-                    <button
-                      type="button"
-                      onClick={() => switchTab('subscription')}
-                      className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
-                    >
-                      Upgrade Plan
-                    </button>
+              ) : (
+                <>
+                  <div className="rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="w-6 h-6 text-[#1769E8] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-base font-bold text-[#172B4D]">Your profile is approved!</p>
+                        <p className="text-sm text-[#4A5A73] mt-0.5">
+                          {activeSub
+                            ? `${activeSub.planName} subscription active until ${formatDate(activeSub.expiresAt)}. Learners can view your full profile, book, and contact you on WhatsApp.`
+                            : `You are on the Free plan (${tutorialsUsed}/${tutorialLimit || 3} tutorials). Your tutorials show as limited previews without your identity, booking, or WhatsApp until you upgrade to Starter or Pro.`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => goToAddTutorial(true)}
+                        className="px-4 py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] whitespace-nowrap cursor-pointer"
+                      >
+                        Add Tutorial
+                      </button>
+                      {!activeSub && (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('subscription')}
+                          className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                        >
+                          Upgrade Plan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {stats.publishedTutorials === 0 && (
+                    <div className="rounded-2xl bg-[#F1F6FF] border border-[#BFDBFE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 text-sm text-[#172B4D]">
+                        <EyeOff className="w-4 h-4 text-[#1769E8] shrink-0 mt-0.5" />
+                        <span>
+                          <strong>None of your tutorials are published right now.</strong> Learners can only see you in search results when at least one tutorial is published.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('tutorials')}
+                        className="px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] whitespace-nowrap cursor-pointer"
+                      >
+                        Open My Tutorials
+                      </button>
+                    </div>
                   )}
-                </div>
-              </div>
+                </>
+              )}
 
               {stats.hiddenExpiredTutorials > 0 && (
                 <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#92400E]">
@@ -1177,6 +1297,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     : 'Create and publish tutorials. You can add any subject or skill.'}
                 </p>
               </div>
+
+              {!editingTutId && stats.totalTutorials === 0 && (
+                <div className="rounded-2xl border border-[#BFDBFE] bg-[#F1F6FF] p-4 flex items-start gap-3">
+                  <BookOpen className="w-5 h-5 text-[#1769E8] shrink-0 mt-0.5" />
+                  <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">
+                    <strong className="text-[#172B4D]">How learners find you:</strong> your account only shows up in search results after you add a tutorial. Fill in the details below and click <strong>Publish Tutorial</strong> to make your listing visible.
+                  </p>
+                </div>
+              )}
 
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
                 <div>
@@ -1508,15 +1637,16 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
               {tutorials.length === 0 ? (
                 <EmptyState
                   icon={<BookOpen className="w-6 h-6" />}
-                  title="No tutorials yet"
-                  description="Add tutorials on the Free plan as previews, or upgrade to Starter or Pro so learners can see your profile, book, and contact you on WhatsApp."
+                  title="No tutorials yet — learners can't see you"
+                  description="Your tutor account is active, but learners only discover tutors who have published at least one tutorial. Add your first tutorial to appear in search results (Free plan shows a preview; Starter or Pro unlocks your full profile, booking, and WhatsApp)."
                   action={
                     <button
                       type="button"
                       onClick={() => goToAddTutorial(true)}
-                      className="px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] cursor-pointer"
                     >
-                      Add First Tutorial
+                      <Plus className="w-4 h-4" />
+                      Add Your First Tutorial
                     </button>
                   }
                 />

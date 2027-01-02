@@ -1491,8 +1491,8 @@ async function autoApproveApplicationInSupabase(
     application.userId,
     'application_approved',
     'Your tutor profile is approved!',
-    'Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.',
-    '/tutor'
+    'Next step: add your first tutorial so learners can find and see your listing on Grobaax.',
+    '/tutor/add'
   );
   await insertNotificationToSupabase(notif, accessToken);
 

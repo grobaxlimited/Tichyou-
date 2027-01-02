@@ -1470,8 +1470,8 @@
       ],
       "isActive": true,
       "isRecommended": false,
-      "createdAt": "2026-10-04T10:49:14.837+00:00",
-      "updatedAt": "2026-10-04T10:49:14.837+00:00"
+      "createdAt": "2026-10-04T11:02:17.776+00:00",
+      "updatedAt": "2026-10-04T11:02:17.776+00:00"
     },
     {
       "id": "plan_starter",
@@ -1581,7 +1581,7 @@
       "source": "sandbox",
       "remindersSent": [],
       "createdAt": "2026-12-30T08:30:38.297+00:00",
-      "updatedAt": "2027-01-02T10:50:41.828Z",
+      "updatedAt": "2027-01-02T11:05:12.512Z",
       "maxTutorials": 5
     },
     {
@@ -1600,7 +1600,7 @@
       "source": "paystack",
       "remindersSent": [],
       "createdAt": "2027-01-01T16:56:59.767+00:00",
-      "updatedAt": "2027-01-02T10:50:41.828Z"
+      "updatedAt": "2027-01-02T11:05:12.512Z"
     }
   ],
   "payments": [

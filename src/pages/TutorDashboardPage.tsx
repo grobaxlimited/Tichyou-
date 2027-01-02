@@ -1377,47 +1377,6 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                 </p>
               </div>
 
-              {!activeSub && (
-                <div className="rounded-2xl border border-[#BFDBFE] bg-[#F1F6FF] p-5 space-y-3.5">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm sm:text-base font-extrabold text-[#172B4D]">
-                        Upgrade to grow faster &amp; get direct learners
-                      </p>
-                      <p className="text-xs sm:text-sm text-[#4A5A73] mt-1 leading-relaxed">
-                        You can publish your tutorial for free below. Upgrading anytime gives your listing major advantages:
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('subscription')}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs sm:text-sm font-bold hover:bg-[#0B47A1] whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Upgrade Plan
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-medium text-[#172B4D]">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
-                      <span>Show your full name &amp; profile photo</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
-                      <span>Direct WhatsApp &amp; lesson bookings</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
-                      <span>Full descriptions, skills &amp; keywords</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
-                      <span>More tutorial slots as you grow</span>
-                    </li>
-                  </ul>
-                </div>
-              )}
-
               {!editingTutId && stats.totalTutorials === 0 && (
                 <div className="rounded-2xl border border-[#D8E6FF] bg-white p-4 flex items-start gap-3">
                   <BookOpen className="w-5 h-5 text-[#1769E8] shrink-0 mt-0.5" />
@@ -1702,6 +1661,47 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                   </button>
                 </div>
               </div>
+
+              {!activeSub && (
+                <div className="rounded-2xl border border-[#BFDBFE] bg-[#F1F6FF] p-5 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-base font-extrabold text-[#172B4D]">
+                        Upgrade to grow faster &amp; get direct learners
+                      </p>
+                      <p className="text-xs sm:text-sm text-[#4A5A73] mt-1 leading-relaxed">
+                        You can publish your tutorial for free above. Upgrading anytime gives your listing major advantages:
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('subscription')}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs sm:text-sm font-bold hover:bg-[#0B47A1] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Upgrade Plan
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-medium text-[#172B4D]">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
+                      <span>Show your full name &amp; profile photo</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
+                      <span>Direct WhatsApp &amp; lesson bookings</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
+                      <span>Full descriptions, skills &amp; keywords</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#1769E8] shrink-0" />
+                      <span>More tutorial slots as you grow</span>
+                    </li>
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 

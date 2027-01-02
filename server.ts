@@ -4037,8 +4037,21 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthedRequest, res: Res
     return;
   }
 
-  addAuditLog(req.user!, 'SETTINGS_UPDATED', 'settings', 'platform', 'Updated platform and contact settings.');
-  saveDb();
+  const configuredChannels = [
+    db.settings.supportEmail ? 'Email' : null,
+    db.settings.supportWhatsapp ? 'WhatsApp' : null,
+    db.settings.supportTelegram ? 'Telegram' : null,
+    db.settings.supportPhone ? 'Phone' : null,
+    db.settings.supportHours ? 'Hours' : null,
+  ].filter(Boolean);
+  addAuditLog(
+    req.user!,
+    'SETTINGS_UPDATED',
+    'settings',
+    'platform',
+    `Updated platform and contact settings (channels set: ${configuredChannels.length ? configuredChannels.join(', ') : 'none'}).`
+  );
+  saveDb({ skipSync: true });
   const paystack = getPaystackStatus();
   res.json({
     settings: {

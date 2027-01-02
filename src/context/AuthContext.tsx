@@ -52,6 +52,7 @@ interface AppContextValue {
   categories: Category[];
   plans: SubscriptionPlan[];
   settings: PlatformSettings | null;
+  applySettingsUpdate: (nextSettings: PlatformSettings) => void;
   refreshMeta: () => Promise<void>;
   toast: (text: string, tone?: ToastMessage['tone']) => void;
   toasts: ToastMessage[];
@@ -230,13 +231,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const applySettingsUpdate = useCallback((nextSettings: PlatformSettings) => {
+    setSettings(nextSettings);
+  }, []);
+
   const refreshMeta = useCallback(async () => {
     try {
       const data = await apiRequest<{
         settings: PlatformSettings;
         categories: Category[];
         plans: SubscriptionPlan[];
-      }>('/api/meta');
+      }>('/api/meta', { cache: 'no-store' });
       setSettings(data.settings);
       setCategories(data.categories);
       setPlans(data.plans);
@@ -546,6 +551,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         categories,
         plans,
         settings,
+        applySettingsUpdate,
         refreshMeta,
         toast,
         toasts,

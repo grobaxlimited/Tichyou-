@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -46,8 +46,11 @@ type AdminTab =
   | 'settings';
 
 export function AdminDashboardPage() {
-  const { user, navigate, toast, refreshMeta } = useApp();
+  const { user, navigate, toast, refreshMeta, applySettingsUpdate } = useApp();
   const [tab, setTab] = useState<AdminTab>('overview');
+  const settingsDirtyRef = useRef(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const manualSubPlanInitRef = useRef(false);
   const [metrics, setMetrics] = useState({
     totalUsers: 0,
     approvedTutors: 0,
@@ -142,7 +145,7 @@ export function AdminDashboardPage() {
         apiRequest('/api/admin/subjects'),
         apiRequest('/api/admin/exam-types'),
         apiRequest('/api/admin/audit-logs'),
-        apiRequest('/api/admin/settings'),
+        apiRequest('/api/admin/settings', { cache: 'no-store' }),
       ]);
       setMetrics(ov.metrics);
       setApplications(apps.applications);
@@ -151,7 +154,10 @@ export function AdminDashboardPage() {
       setSubscriptions(subs.subscriptions);
       setPayments(pays.payments);
       setPlans(pls.plans);
-      if (!manualSubPlanId && pls.plans[0]) setManualSubPlanId(pls.plans[0].id);
+      if (!manualSubPlanInitRef.current && pls.plans[0]) {
+        manualSubPlanInitRef.current = true;
+        setManualSubPlanId(pls.plans[0].id);
+      }
       setExams(exms.examinations);
       setCertificates(certs.certificates);
       setUsersList(usrs.users);
@@ -160,11 +166,13 @@ export function AdminDashboardPage() {
       setSubjects(subsTax.subjects || []);
       setExamTypes(examTax.examTypes || []);
       setAuditLogs(logs.auditLogs);
-      setSettingsForm(setRes.settings);
+      if (!settingsDirtyRef.current) {
+        setSettingsForm(setRes.settings);
+      }
     } catch {
       // Errors surfaced via toast on actions
     }
-  }, [user, manualSubPlanId]);
+  }, [user]);
 
   useEffect(() => {
     loadAdmin();
@@ -365,20 +373,39 @@ export function AdminDashboardPage() {
     }
   };
 
+  const updateSettingsField = <K extends keyof PlatformSettings>(key: K, value: PlatformSettings[K]) => {
+    settingsDirtyRef.current = true;
+    setSettingsDirty(true);
+    setSettingsForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settingsForm) return;
     setSavingSettings(true);
     try {
+      const payload: PlatformSettings = {
+        ...settingsForm,
+        platformName: settingsForm.platformName.trim(),
+        slogan: settingsForm.slogan.trim(),
+        supportEmail: (settingsForm.supportEmail || '').trim(),
+        supportWhatsapp: (settingsForm.supportWhatsapp || '').trim(),
+        supportTelegram: (settingsForm.supportTelegram || '').trim(),
+        supportPhone: (settingsForm.supportPhone || '').trim(),
+        supportHours: (settingsForm.supportHours || '').trim(),
+      };
       const res = await apiRequest<{ settings: PlatformSettings }>('/api/admin/settings', {
         method: 'PUT',
-        body: JSON.stringify(settingsForm),
+        body: JSON.stringify(payload),
       });
+      settingsDirtyRef.current = false;
+      setSettingsDirty(false);
       if (res?.settings) {
         setSettingsForm(res.settings);
+        applySettingsUpdate(res.settings);
       }
-      toast('Platform & contact settings saved.', 'success');
-      await Promise.all([refreshMeta(), loadAdmin()]);
+      toast('Platform & contact settings saved to database.', 'success');
+      await refreshMeta();
     } catch (err: any) {
       toast(err?.message || 'Save failed.', 'error');
     } finally {
@@ -980,9 +1007,20 @@ export function AdminDashboardPage() {
               <h1 className="text-2xl font-extrabold text-[#172B4D]">Platform Settings & Audit Logs</h1>
 
               <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-5 max-w-2xl">
-                <div>
-                  <h2 className="text-base font-bold text-[#172B4D]">General Platform Settings</h2>
-                  <p className="text-xs text-[#64748B] mt-0.5">Changes saved here are stored in the database and update across the app immediately.</p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[#172B4D]">General Platform Settings</h2>
+                    <p className="text-xs text-[#64748B] mt-0.5">Changes saved here are stored in the database and update across the app immediately.</p>
+                  </div>
+                  {settingsDirty ? (
+                    <span className="text-xs font-semibold text-[#92400E] bg-[#FFFBEB] px-2.5 py-1 rounded-lg">
+                      Unsaved changes
+                    </span>
+                  ) : (
+                    <span className="text-xs font-semibold text-[#0B47A1] bg-[#F1F6FF] px-2.5 py-1 rounded-lg">
+                      Synced
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -990,7 +1028,7 @@ export function AdminDashboardPage() {
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">Platform Name</label>
                     <input
                       value={settingsForm.platformName}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, platformName: e.target.value })}
+                      onChange={(e) => updateSettingsField('platformName', e.target.value)}
                       className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                     />
                   </div>
@@ -998,7 +1036,7 @@ export function AdminDashboardPage() {
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">Brand Slogan</label>
                     <input
                       value={settingsForm.slogan}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
+                      onChange={(e) => updateSettingsField('slogan', e.target.value)}
                       className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                     />
                   </div>
@@ -1018,7 +1056,7 @@ export function AdminDashboardPage() {
                         type="email"
                         placeholder="support@grobaax.com"
                         value={settingsForm.supportEmail || ''}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, supportEmail: e.target.value })}
+                        onChange={(e) => updateSettingsField('supportEmail', e.target.value)}
                         className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                       />
                     </div>
@@ -1027,7 +1065,7 @@ export function AdminDashboardPage() {
                       <input
                         placeholder="+2348012345678 or https://wa.me/..."
                         value={settingsForm.supportWhatsapp || ''}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, supportWhatsapp: e.target.value })}
+                        onChange={(e) => updateSettingsField('supportWhatsapp', e.target.value)}
                         className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                       />
                     </div>
@@ -1036,7 +1074,7 @@ export function AdminDashboardPage() {
                       <input
                         placeholder="@grobaax or https://t.me/..."
                         value={settingsForm.supportTelegram || ''}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, supportTelegram: e.target.value })}
+                        onChange={(e) => updateSettingsField('supportTelegram', e.target.value)}
                         className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                       />
                     </div>
@@ -1045,7 +1083,7 @@ export function AdminDashboardPage() {
                       <input
                         placeholder="+2348012345678"
                         value={settingsForm.supportPhone || ''}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, supportPhone: e.target.value })}
+                        onChange={(e) => updateSettingsField('supportPhone', e.target.value)}
                         className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                       />
                     </div>
@@ -1055,7 +1093,7 @@ export function AdminDashboardPage() {
                     <input
                       placeholder="e.g. Mon – Sat, 8:00 AM – 6:00 PM"
                       value={settingsForm.supportHours || ''}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, supportHours: e.target.value })}
+                      onChange={(e) => updateSettingsField('supportHours', e.target.value)}
                       className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                     />
                   </div>
@@ -1065,20 +1103,29 @@ export function AdminDashboardPage() {
                   <input
                     type="checkbox"
                     checked={settingsForm.allowReapplyAfterRejection}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, allowReapplyAfterRejection: e.target.checked })}
+                    onChange={(e) => updateSettingsField('allowReapplyAfterRejection', e.target.checked)}
                   />
                   Allow rejected applicants to reapply
                 </label>
                 <p className="text-xs text-[#64748B]">
                   Payment Gateway Status: <strong>{settingsForm.paystackConfigured ? 'Paystack Live/Test Key Configured' : 'Sandbox Mode (add PAYSTACK_SECRET_KEY in Secrets to enable live Paystack)'}</strong>
                 </p>
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] disabled:opacity-60 cursor-pointer"
-                >
-                  {savingSettings ? 'Saving...' : 'Save Settings'}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingSettings ? 'Saving...' : 'Save Settings'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/contact')}
+                    className="px-5 py-2.5 rounded-xl bg-[#F1F6FF] text-[#0B47A1] text-sm font-semibold hover:bg-[#DCEAFE] cursor-pointer"
+                  >
+                    View Contact Page
+                  </button>
+                </div>
               </form>
 
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 max-w-2xl">

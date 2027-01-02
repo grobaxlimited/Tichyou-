@@ -1193,6 +1193,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
 
     if (settingsRes.data && settingsRes.data.length > 0) {
       applySettingsRowsToDb(db, settingsRes.data as Record<string, any>[]);
+      mergedCount += settingsRes.data.length;
     }
 
     if (catsRes.data) {
@@ -2676,6 +2677,14 @@ function applySettingsRowsToDb(db: DatabaseSchema, rows: Record<string, any>[]):
   const globalRow = rows.find((r) => r.id === 'global');
   const contactRow = rows.find((r) => r.id === 'contact_info');
 
+  const globalHasContactCols = Boolean(
+    globalRow &&
+      (Object.prototype.hasOwnProperty.call(globalRow, 'support_whatsapp') ||
+        Object.prototype.hasOwnProperty.call(globalRow, 'support_telegram') ||
+        Object.prototype.hasOwnProperty.call(globalRow, 'support_phone') ||
+        Object.prototype.hasOwnProperty.call(globalRow, 'support_hours'))
+  );
+
   if (globalRow) {
     if (globalRow.platform_name) db.settings.platformName = globalRow.platform_name;
     if (globalRow.slogan) db.settings.slogan = globalRow.slogan;
@@ -2694,17 +2703,23 @@ function applySettingsRowsToDb(db: DatabaseSchema, rows: Record<string, any>[]):
   }
 
   if (contactRow && typeof contactRow.slogan === 'string') {
-    try {
-      const parsed = JSON.parse(contactRow.slogan) as Record<string, unknown>;
-      if (typeof parsed.supportEmail === 'string' && parsed.supportEmail.trim()) {
-        db.settings.supportEmail = parsed.supportEmail.trim();
+    const globalTs = globalRow?.updated_at ? Date.parse(String(globalRow.updated_at)) : 0;
+    const contactTs = contactRow.updated_at ? Date.parse(String(contactRow.updated_at)) : 0;
+    const shouldApplyContactRow = !globalHasContactCols || !globalTs || contactTs >= globalTs;
+
+    if (shouldApplyContactRow) {
+      try {
+        const parsed = JSON.parse(contactRow.slogan) as Record<string, unknown>;
+        if (typeof parsed.supportEmail === 'string' && parsed.supportEmail.trim()) {
+          db.settings.supportEmail = parsed.supportEmail.trim();
+        }
+        if (typeof parsed.supportWhatsapp === 'string') db.settings.supportWhatsapp = parsed.supportWhatsapp;
+        if (typeof parsed.supportTelegram === 'string') db.settings.supportTelegram = parsed.supportTelegram;
+        if (typeof parsed.supportPhone === 'string') db.settings.supportPhone = parsed.supportPhone;
+        if (typeof parsed.supportHours === 'string') db.settings.supportHours = parsed.supportHours;
+      } catch {
+        // Ignore malformed JSON
       }
-      if (typeof parsed.supportWhatsapp === 'string') db.settings.supportWhatsapp = parsed.supportWhatsapp;
-      if (typeof parsed.supportTelegram === 'string') db.settings.supportTelegram = parsed.supportTelegram;
-      if (typeof parsed.supportPhone === 'string') db.settings.supportPhone = parsed.supportPhone;
-      if (typeof parsed.supportHours === 'string') db.settings.supportHours = parsed.supportHours;
-    } catch {
-      // Ignore malformed JSON
     }
   }
 }
@@ -2730,33 +2745,47 @@ export async function refreshPlatformSettingsFromSupabase(db: DatabaseSchema): P
 }
 
 /**
- * Persists platform settings & Contact page details immediately to Supabase PostgreSQL.
- * Works both before and after optional contact columns are migrated via a contact_info row.
+ * Persists platform settings & Contact page details immediately to Supabase PostgreSQL
+ * and verifies the saved contact_info record by reading it back.
  */
 export async function upsertSettingsToSupabase(
   settings: DatabaseSchema['settings'],
   accessToken?: string
-): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+): Promise<{ ok: boolean; error?: string; skipped?: boolean; savedContactRow?: boolean; savedGlobalColumns?: boolean }> {
   const { client } = getWriteClient(accessToken);
   if (!client) return { ok: true, skipped: true };
 
   try {
+    let savedGlobalColumns = true;
     const fullRow = toSettingsRow(settings);
     let { error } = await client.from('platform_settings').upsert(fullRow, { onConflict: 'id' });
-    if (error && (error.code === 'PGRST204' || /support_(whatsapp|telegram|phone|hours)/i.test(error.message || ''))) {
+    if (error && (error.code === 'PGRST204' || error.code === '42703' || /support_(whatsapp|telegram|phone|hours)/i.test(error.message || ''))) {
+      savedGlobalColumns = false;
       const baseRetry = await client.from('platform_settings').upsert(toSettingsBaseRow(settings), { onConflict: 'id' });
       error = baseRetry.error;
     }
     if (error) {
       return { ok: false, error: error.message };
     }
-    const { error: contactErr } = await client
+
+    const contactPayload = toContactInfoSettingsRow(settings);
+    const { data: savedContact, error: contactErr } = await client
       .from('platform_settings')
-      .upsert(toContactInfoSettingsRow(settings), { onConflict: 'id' });
+      .upsert(contactPayload, { onConflict: 'id' })
+      .select('id, slogan, updated_at')
+      .maybeSingle();
     if (contactErr) {
       return { ok: false, error: contactErr.message };
     }
-    return { ok: true };
+
+    if (!savedContact || savedContact.id !== 'contact_info') {
+      return {
+        ok: false,
+        error: 'Contact settings row could not be confirmed in database. Please verify platform_settings policies.',
+      };
+    }
+
+    return { ok: true, savedContactRow: true, savedGlobalColumns };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Unable to save settings to database.' };
   }

@@ -1632,13 +1632,6 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('subscription')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
-                    >
-                      Upgrade to Starter or Pro
-                    </button>
                   </div>
                 )}
 

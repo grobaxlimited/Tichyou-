@@ -1154,6 +1154,52 @@ function mergeById<T extends { id: string }>(
   return changed;
 }
 
+function mergeLearningRecords(
+  localItems: LearningRecord[],
+  remoteItems: LearningRecord[]
+): number {
+  const byId = new Map<string, { index: number; item: LearningRecord }>();
+  for (let i = 0; i < localItems.length; i += 1) {
+    byId.set(localItems[i].id, { index: i, item: localItems[i] });
+  }
+  let changed = 0;
+  for (const remote of remoteItems) {
+    const existing = byId.get(remote.id);
+    if (!existing) {
+      localItems.push(remote);
+      byId.set(remote.id, { index: localItems.length - 1, item: remote });
+      changed += 1;
+      continue;
+    }
+    const local = existing.item;
+    // Once a learning record is completed, never let a stale 'active' copy revert it.
+    if (local.status === 'completed' && remote.status !== 'completed') {
+      continue;
+    }
+    if (remote.status === 'completed' && local.status !== 'completed') {
+      localItems[existing.index] = {
+        ...local,
+        ...remote,
+        status: 'completed',
+        completedAt: remote.completedAt || local.completedAt || remote.updatedAt,
+      };
+      byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
+      changed += 1;
+      continue;
+    }
+    if (getRecordTimestamp(remote) > getRecordTimestamp(local)) {
+      localItems[existing.index] = {
+        ...local,
+        ...remote,
+        completedAt: remote.completedAt || local.completedAt,
+      };
+      byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
 /**
  * When SUPABASE_SECRET_KEY is configured and Supabase tables exist, merges remote rows
  * into the local mirror on startup so data persists seamlessly across container restarts
@@ -1449,7 +1495,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
       );
     }
     if (recsRes.data) {
-      mergedCount += mergeById(
+      mergedCount += mergeLearningRecords(
         db.learningRecords,
         recsRes.data.map((r) => ({
           id: r.id,
@@ -2420,7 +2466,7 @@ export async function refreshTutorBootstrapDataFromSupabase(
     }
 
     if (recsRes.data) {
-      mergeById(
+      mergeLearningRecords(
         db.learningRecords,
         recsRes.data.map((r) => ({
           id: r.id,
@@ -3006,5 +3052,99 @@ export async function refreshAdminCoreDataFromSupabase(db: DatabaseSchema): Prom
     return false;
   }
 }
+
+/**
+ * Immediately persists a learning record (e.g. Done Tutoring completion) to Supabase PostgreSQL
+ * with read-back verification so the completed status cannot revert on reload or serverless calls.
+ */
+export async function upsertLearningRecordToSupabase(
+  record: LearningRecord,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(record.tutorUserId) || !isUuid(record.learnerUserId)) {
+    return { ok: true, skipped: true };
+  }
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    const row = toLearningRecordRow(record);
+    let { data, error } = await client
+      .from('learning_records')
+      .upsert(row, { onConflict: 'id' })
+      .select('id, status, completed_at')
+      .maybeSingle();
+
+    if (error && row.tutorial_id && /foreign key|tutorial_id|23503/i.test(error.message || '')) {
+      const retry = await client
+        .from('learning_records')
+        .upsert({ ...row, tutorial_id: null }, { onConflict: 'id' })
+        .select('id, status, completed_at')
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!data) {
+      return { ok: false, error: 'Database did not confirm saving the learning record.' };
+    }
+    if (record.status === 'completed' && data.status !== 'completed') {
+      return { ok: false, error: 'Completed status was not persisted by the database.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to save learning record to database.',
+    };
+  }
+}
+
+/**
+ * Refreshes a learner's learning records from Supabase PostgreSQL so completed tutoring
+ * and unlocked examinations reflect immediately across devices and serverless instances.
+ */
+export async function refreshLearnerLearningRecordsFromSupabase(
+  db: DatabaseSchema,
+  learnerUserId: string
+): Promise<boolean> {
+  if (!isUuid(learnerUserId)) return false;
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  try {
+    const { data, error } = await adminClient
+      .from('learning_records')
+      .select('*')
+      .eq('learner_user_id', learnerUserId);
+    if (error || !data) return false;
+
+    mergeLearningRecords(
+      db.learningRecords,
+      data.map((r) => ({
+        id: r.id,
+        connectionId: r.connection_id,
+        tutorUserId: r.tutor_user_id,
+        tutorProfileId: r.tutor_profile_id || '',
+        tutorName: r.tutor_name || '',
+        learnerUserId: r.learner_user_id,
+        learnerName: r.learner_name || '',
+        tutorialId: r.tutorial_id || 'general',
+        tutorialTitle: r.tutorial_title || '',
+        status: r.status,
+        completedAt: r.completed_at || undefined,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 
 

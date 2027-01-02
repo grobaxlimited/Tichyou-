@@ -142,6 +142,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteTutorialId, setInviteTutorialId] = useState('');
   const [inviting, setInviting] = useState(false);
+  const [completingRecordId, setCompletingRecordId] = useState<string | null>(null);
 
   // Exam & Certificate Modals
   const [examRecord, setExamRecord] = useState<LearningRecord | null>(null);
@@ -902,12 +903,37 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   };
 
   const handleDoneTutoring = async (record: LearningRecord) => {
+    if (completingRecordId === record.id || record.status === 'completed') return;
+    setCompletingRecordId(record.id);
     try {
-      await apiRequest(`/api/tutor/learners/${record.id}/complete`, { method: 'POST' });
-      toast(`Marked "${record.tutorialTitle}" with ${record.learnerName} as completed. Examination unlocked!`, 'success');
+      const res = await apiRequest<{ record?: LearningRecord; alreadyCompleted?: boolean }>(
+        `/api/tutor/learners/${record.id}/complete`,
+        { method: 'POST' }
+      );
+      const updatedRecord: LearningRecord = res?.record || {
+        ...record,
+        status: 'completed',
+        completedAt: record.completedAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setRecords((prev) => prev.map((r) => (r.id === record.id ? { ...r, ...updatedRecord } : r)));
+      if (!res?.alreadyCompleted) {
+        setStats((prev) => ({
+          ...prev,
+          completedTutorials: prev.completedTutorials + 1,
+        }));
+      }
+      toast(
+        res?.alreadyCompleted
+          ? `"${record.tutorialTitle}" with ${record.learnerName} is already marked as completed.`
+          : `Marked "${record.tutorialTitle}" with ${record.learnerName} as completed. Examination unlocked!`,
+        'success'
+      );
       await loadAll();
     } catch (err: any) {
-      toast(err?.message || 'Action failed.', 'error');
+      toast(err?.message || 'Could not save completion. Please try again.', 'error');
+    } finally {
+      setCompletingRecordId(null);
     }
   };
 
@@ -1968,10 +1994,18 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                           {rec.status === 'active' ? (
                             <button
                               type="button"
+                              disabled={completingRecordId === rec.id}
                               onClick={() => handleDoneTutoring(rec)}
-                              className="px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] disabled:opacity-70 cursor-pointer"
                             >
-                              Done Tutoring
+                              {completingRecordId === rec.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  Saving...
+                                </>
+                              ) : (
+                                'Done Tutoring'
+                              )}
                             </button>
                           ) : (
                             <button

@@ -43,6 +43,7 @@ import {
   markAllNotificationsReadInSupabase,
   markNotificationReadInSupabase,
   refreshAdminCoreDataFromSupabase,
+  refreshLearnerLearningRecordsFromSupabase,
   refreshPaymentByReferenceFromSupabase,
   refreshPlatformSettingsFromSupabase,
   refreshPublicCertificatesFromSupabase,
@@ -54,6 +55,7 @@ import {
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
   upsertCategoryToSupabase,
+  upsertLearningRecordToSupabase,
   upsertPaymentToSupabase,
   upsertProfileToSupabase,
   upsertSettingsToSupabase,
@@ -2670,34 +2672,66 @@ app.post('/api/tutor/learners/invite', requireAuth, (req: AuthedRequest, res: Re
   res.status(201).json({ connection });
 });
 
-app.post('/api/tutor/learners/:recordId/complete', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/tutor/learners/:recordId/complete', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  const record = db.learningRecords.find(
+  let record = db.learningRecords.find(
     (r) => r.id === req.params.recordId && r.tutorUserId === req.user!.id
   );
+  if (!record) {
+    await refreshTutorBootstrapDataFromSupabase(db, req.user!.id);
+    record = db.learningRecords.find(
+      (r) => r.id === req.params.recordId && r.tutorUserId === req.user!.id
+    );
+  }
   if (!record) {
     res.status(404).json({ error: 'Learning record not found.' });
     return;
   }
+
+  // Completion is irreversible: once completed, never revert or duplicate notifications.
+  if (record.status === 'completed') {
+    await upsertLearningRecordToSupabase(record, req.supabaseAccessToken);
+    res.json({ record, alreadyCompleted: true });
+    return;
+  }
+
+  const prevState = {
+    status: record.status,
+    completedAt: record.completedAt,
+    updatedAt: record.updatedAt,
+  };
   const nowIso = new Date().toISOString();
   record.status = 'completed';
   record.completedAt = nowIso;
   record.updatedAt = nowIso;
 
-  addNotification(
+  const saved = await upsertLearningRecordToSupabase(record, req.supabaseAccessToken);
+  if (!saved.ok) {
+    record.status = prevState.status;
+    record.completedAt = prevState.completedAt;
+    record.updatedAt = prevState.updatedAt;
+    res.status(500).json({ error: `Could not save tutoring completion: ${saved.error || 'Database error.'}` });
+    return;
+  }
+
+  const notif = addNotification(
     record.learnerUserId,
     'tutorial_completed',
     'Tutoring marked as completed',
     `${record.tutorName} marked "${record.tutorialTitle}" as completed. Your tutor can now assign an examination or award a certificate.`,
     '/profile/learning'
   );
+  await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   saveDb();
-  res.json({ record });
+  res.json({ record, alreadyCompleted: false });
 });
 
-app.get('/api/learner/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/learner/dashboard', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const uid = req.user!.id;
+  await refreshLearnerLearningRecordsFromSupabase(db, uid);
   const connections = db.tutorLearnerConnections
     .filter((c) => c.learnerUserId === uid)
     .sort((a, b) => new Date(b.invitedAt).getTime() - new Date(a.invitedAt).getTime());

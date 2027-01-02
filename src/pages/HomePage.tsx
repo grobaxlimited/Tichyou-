@@ -16,6 +16,7 @@ import {
   Megaphone,
   Music,
   Palette,
+  Plus,
   School,
   Scissors,
   Search,
@@ -154,12 +155,45 @@ export function HomePage() {
     navigate(qs ? `/search?${qs}` : '/search');
   };
 
+  const needsFirstTutorial = Boolean(
+    user?.isApprovedTutor && (user.publishedTutorialCount ?? 0) === 0
+  );
+
   return (
     <main className="bg-[#F5F8FF]">
       {/* 1. HERO SECTION */}
       <section className="bg-white border-b border-[#DCE6F5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
+            {user?.isApprovedTutor && (
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => navigate('/tutor/add')}
+                  aria-label="Add Tutorial"
+                  className="group inline-flex items-center gap-3 pr-4 pl-1.5 py-1.5 rounded-full bg-[#F1F6FF] border border-[#BFDBFE] hover:bg-[#DCEAFE] hover:border-[#60A5FA] transition-colors text-left cursor-pointer"
+                >
+                  <span
+                    className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#1769E8] text-white group-hover:bg-[#0B47A1] flex items-center justify-center shrink-0 shadow-[0_6px_16px_rgba(23,105,232,0.28)] transition-colors ${
+                      needsFirstTutorial ? 'ring-4 ring-[#1769E8]/20' : ''
+                    }`}
+                  >
+                    <Plus className="w-5 h-5 stroke-[2.5]" />
+                  </span>
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-sm font-extrabold text-[#172B4D]">
+                      {needsFirstTutorial ? 'Add Your First Tutorial' : 'Add Tutorial'}
+                    </span>
+                    <span className="block text-[11px] font-medium text-[#4A5A73]">
+                      {needsFirstTutorial
+                        ? 'Publish a tutorial so learners can see you'
+                        : 'List another subject or skill'}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            )}
+
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1769E8]">
               <GraduationCap className="w-4 h-4" />
               <span>Find Your Tutor. Learn Better. Achieve More.</span>
@@ -243,13 +277,25 @@ export function HomePage() {
                 <ArrowRight className="w-4 h-4" />
               </button>
               {user?.isApprovedTutor ? (
-                <button
-                  type="button"
-                  onClick={() => navigate('/tutor')}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors"
-                >
-                  Tutor Dashboard
-                </button>
+                <>
+                  {needsFirstTutorial && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor/add')}
+                      className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-[#DCEAFE] text-[#0B47A1] border border-[#93C5FD] text-sm font-bold hover:bg-[#BFDBFE] transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      Add Tutorial
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/tutor')}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#0B47A1] border border-[#BFD6FA] text-sm font-bold hover:bg-[#F5F8FF] transition-colors cursor-pointer"
+                  >
+                    Tutor Dashboard
+                  </button>
+                </>
               ) : user?.tutorStatus === 'pending' ? (
                 <button
                   type="button"

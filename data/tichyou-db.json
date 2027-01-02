@@ -2,13 +2,18 @@
   "users": [
     {
       "id": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
-      "fullName": "Grobaax Administrator",
+      "fullName": "Adesanya olarenwaju",
       "email": "basmock@gmail.com",
       "passwordHash": "supabase-auth",
       "role": "admin",
       "status": "active",
-      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/0126b162-626c-4bdf-b3e0-266bea2801a0.jpg",
-      "createdAt": "2026-12-30T05:53:58.236426+00:00"
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/16a3e92e-3132-47ab-a97d-50909b87b4d9.jpg",
+      "createdAt": "2026-12-30T05:53:58.236426+00:00",
+      "phone": "+2348135977474",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo"
     },
     {
       "id": "ed13b628-6281-4ff5-80af-e837e2da9364",
@@ -23,14 +28,204 @@
       "city": "Akure",
       "location": "Akure, Akoko South-East, Ondo",
       "createdAt": "2026-12-30T09:22:08.379746+00:00"
+    },
+    {
+      "id": "add5cb32-47c9-47d1-a916-d4e3e120c778",
+      "fullName": "Daniel Onwuka",
+      "email": "danielonwuka629@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "phone": "07051937441",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "city": "Ogba",
+      "location": "Ogba, Ikeja, Lagos",
+      "createdAt": "2027-01-02T10:30:43.54225+00:00"
+    },
+    {
+      "id": "ddaf0323-f4b0-46d4-8f82-b68677465dad",
+      "fullName": "Aminat Lawal",
+      "email": "aminatlawal1011@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "phone": "07044719949",
+      "state": "Oyo",
+      "lga": "Ibadan North",
+      "city": "UI Axis",
+      "location": "UI Axis, Ibadan North, Oyo",
+      "createdAt": "2027-01-02T09:03:19.616138+00:00"
+    },
+    {
+      "id": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "fullName": "Ajayi Oluwaseun Michael",
+      "email": "ajayimichaeloluwaseun@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/303605bc-440b-4e6c-863d-e3983b770e6b.jpg",
+      "phone": "08162213124",
+      "state": "Oyo",
+      "lga": "Egbeda",
+      "city": "Alakia",
+      "location": "Alakia, Egbeda, Oyo",
+      "createdAt": "2027-01-02T09:03:50.008116+00:00"
+    },
+    {
+      "id": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "fullName": "Ibrahim Salamot Yetunde",
+      "email": "yetundesalamot7@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/227a6f14-e318-4a38-a389-ffc3f36ab503.jpg",
+      "phone": "08105325133",
+      "state": "Ogun",
+      "lga": "Ikenne",
+      "city": "Iperu",
+      "location": "Iperu, Ikenne, Ogun",
+      "createdAt": "2027-01-02T09:47:08.229106+00:00"
+    },
+    {
+      "id": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "fullName": "Alex",
+      "email": "goodipack90@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/9562968d-d52f-48ed-9e67-7c9b7de3429d.jpg",
+      "phone": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "createdAt": "2027-01-01T09:02:19.441072+00:00"
+    },
+    {
+      "id": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "fullName": "Yisa Ibrahim",
+      "email": "ibrahimabbey@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "phone": "07034041341",
+      "state": "Ogun",
+      "lga": "Ifo",
+      "city": "Ifo",
+      "location": "Ifo, Ifo, Ogun",
+      "createdAt": "2027-01-01T21:39:49.773434+00:00"
+    },
+    {
+      "id": "36d0d77b-0ccc-4d6f-ad05-271a84fc9ab6",
+      "fullName": "Othniel Joseph",
+      "email": "othnielj537@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/aefdd405-3cad-45c9-8ec0-ad9f4d947e53.png",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "city": "Ojodu",
+      "location": "Ojodu, Ikeja, Lagos",
+      "createdAt": "2027-01-02T06:28:48.408636+00:00"
+    },
+    {
+      "id": "f912cb9b-da08-441c-aacf-0619fcce92ed",
+      "fullName": "Igbo Gift",
+      "email": "igbogift4real@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "phone": "+2347034672295",
+      "state": "Cross River",
+      "lga": "Calabar Municipal",
+      "city": "Calabar",
+      "location": "Calabar, Calabar Municipal, Cross River",
+      "createdAt": "2027-01-02T08:31:04.184119+00:00"
+    },
+    {
+      "id": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "fullName": "Khalid Jimoh",
+      "email": "jinadubidemi4@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/e5fd7638-6b02-4502-88c8-a05819272064.png",
+      "phone": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "createdAt": "2027-01-01T16:40:59.271431+00:00"
+    },
+    {
+      "id": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "fullName": "Abdulrazaq Ridwan",
+      "email": "abdulrazaqridwan616@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/a0e17c67-5aa3-439d-a7ec-959d6032bb5d.jpg",
+      "phone": "08124674796",
+      "state": "Nasarawa",
+      "lga": "Keffi",
+      "city": "Keffi",
+      "location": "Keffi, Keffi, Nasarawa",
+      "createdAt": "2027-01-02T08:23:46.605786+00:00"
+    },
+    {
+      "id": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "fullName": "Olajide Samuel",
+      "email": "damilareolajide2000@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "learner",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/505eb6e8-d985-480a-a6e3-e009c6069620.jpg",
+      "phone": "+2349055060855",
+      "state": "Ogun",
+      "lga": "Ijebu Ode",
+      "city": "Ijebu-Ode",
+      "location": "Ijebu-Ode, Ijebu Ode, Ogun",
+      "createdAt": "2027-01-02T09:12:08.579681+00:00"
+    },
+    {
+      "id": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "fullName": "Mariam Alabede",
+      "email": "midascreativedecorations@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/1a940693-0116-475a-97ef-58900a53d485.jpg",
+      "phone": "08026161184",
+      "state": "FCT",
+      "lga": "Bwari",
+      "city": "Kubwa",
+      "location": "Kubwa, Bwari, FCT",
+      "createdAt": "2027-01-02T07:06:40.452815+00:00"
+    },
+    {
+      "id": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "fullName": "Faisat Lawal",
+      "email": "lawalfaisat1234@gmail.com",
+      "passwordHash": "supabase-auth",
+      "role": "tutor",
+      "status": "active",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/98a02e9c-7e39-4e60-8b35-0013941cc513.jpg",
+      "phone": "09010938365",
+      "state": "Lagos",
+      "lga": "Ifako-Ijaiye",
+      "city": "Ifako",
+      "location": "Ifako, Ifako-Ijaiye, Lagos",
+      "createdAt": "2027-01-02T07:57:38.852187+00:00"
     }
   ],
   "tutorProfiles": [
     {
       "id": "tprof_cbc766a5adc1e67e",
       "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
-      "fullName": "Grobaax Tutor",
-      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/0126b162-626c-4bdf-b3e0-266bea2801a0.jpg",
+      "fullName": "Adesanya olarenwaju",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/16a3e92e-3132-47ab-a97d-50909b87b4d9.jpg",
       "phone": "+2348135977474",
       "whatsappNumber": "+2348135977474",
       "state": "Ondo",
@@ -55,7 +250,333 @@
       "teachingMode": "both",
       "status": "approved",
       "createdAt": "2026-12-30T08:28:19.724+00:00",
-      "updatedAt": "2026-12-30T12:50:56.623+00:00"
+      "updatedAt": "2027-01-01T11:40:37.861+00:00",
+      "organizationName": "Grobaxy limited"
+    },
+    {
+      "id": "tprof_ced48bb6fbbe787f",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "fullName": "Alex",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/9562968d-d52f-48ed-9e67-7c9b7de3429d.jpg",
+      "phone": "+2348104601777",
+      "whatsappNumber": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "WAEC",
+        "JAMB / UTME"
+      ],
+      "expertise": [
+        "Mathematics"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "We give you the best tutorial on Mathematics on both JAMB and WAEC",
+      "experience": "10years",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Alex",
+      "createdAt": "2027-01-01T09:07:20.749+00:00",
+      "updatedAt": "2027-01-01T09:07:20.749+00:00"
+    },
+    {
+      "id": "tprof_fa373c15f3b147e8",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "fullName": "Yisa Ibrahim",
+      "phone": "07034041341",
+      "whatsappNumber": "+2347034041341",
+      "state": "Ogun",
+      "lga": "Ifo",
+      "city": "Ifo",
+      "location": "Ifo, Ifo, Ogun",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "Common Entrance",
+        "NABTEB",
+        "BECE / Junior WAEC"
+      ],
+      "expertise": [
+        "Government",
+        "Islamic knowledge",
+        "economics",
+        "health Education"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am an environmentalist and educationist with master degree in environmental management.",
+      "experience": "Trained tutor",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Yisa Ibrahim",
+      "createdAt": "2027-01-01T22:58:59.459+00:00",
+      "updatedAt": "2027-01-01T23:24:53.383+00:00"
+    },
+    {
+      "id": "tprof_96b9ef1ec6fbad4a",
+      "userId": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "fullName": "Ajayi Oluwaseun Michael",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/303605bc-440b-4e6c-863d-e3983b770e6b.jpg",
+      "phone": "08162213124",
+      "whatsappNumber": "+2348162213124",
+      "state": "Oyo",
+      "lga": "Egbeda",
+      "city": "Alakia",
+      "location": "Alakia, Egbeda, Oyo",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "Common Entrance",
+        "BECE / Junior WAEC",
+        "NABTEB"
+      ],
+      "expertise": [
+        "Chemistry",
+        "Biology"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am a graduate of chemistry from federal University Of Agriculture Abeokuta Ogun State,as well as masters degree in chemistry from university of Ibadan,with post graduate diploma in education in view at national open university..\nI have passion for teaching this make me break down complex topics or demistfy my teaching to meet my students need thereby culminating in the proper understanding of the subject, which over the years resulted to their success.\nI am  examiner of NECO as well WAEC with six years marking experience this has help me in preparation of my students for those examination.",
+      "experience": "10years",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Ajayi Oluwaseun Michael",
+      "createdAt": "2027-01-02T09:13:54.193+00:00",
+      "updatedAt": "2027-01-02T09:13:54.193+00:00"
+    },
+    {
+      "id": "tprof_f967e89f5804ca99",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "fullName": "Mariam Alabede",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/1a940693-0116-475a-97ef-58900a53d485.jpg",
+      "phone": "08026161184",
+      "whatsappNumber": "+2348026161184",
+      "state": "FCT",
+      "lga": "Bwari",
+      "city": "Kubwa",
+      "location": "Kubwa, Bwari, FCT",
+      "educationLevels": [
+        "primary_school"
+      ],
+      "examTypes": [
+        "BECE / Junior WAEC",
+        "Common Entrance"
+      ],
+      "expertise": [
+        "Mathematics",
+        "Yoruba and vocational skill"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I love impacting knowledge, I work with required curriculum, my class is engaging and full of fun",
+      "experience": "10 years teaching experience",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Mariam Alabede",
+      "createdAt": "2027-01-02T08:16:45.283+00:00",
+      "updatedAt": "2027-01-02T08:16:45.283+00:00"
+    },
+    {
+      "id": "tprof_4c1845070d917903",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "fullName": "Khalid Jimoh",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/e5fd7638-6b02-4502-88c8-a05819272064.png",
+      "phone": "+2348104601777",
+      "whatsappNumber": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "NECO",
+        "WAEC"
+      ],
+      "expertise": [
+        "Chemistry"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Good chemistry Teacher",
+      "experience": "10years",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Khalid Jimoh",
+      "createdAt": "2027-01-01T16:45:21.254+00:00",
+      "updatedAt": "2027-01-01T23:23:53.771+00:00"
+    },
+    {
+      "id": "tprof_7977ad6a53fda24d",
+      "userId": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "fullName": "Faisat Lawal",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/98a02e9c-7e39-4e60-8b35-0013941cc513.jpg",
+      "phone": "09010938365",
+      "whatsappNumber": "+2349010938365",
+      "state": "Lagos",
+      "lga": "Ifako-Ijaiye",
+      "city": "Ifako",
+      "location": "Ifako, Ifako-Ijaiye, Lagos",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "expertise": [
+        "Mathematics"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Faizah is a passionate Mathematics educator, private tutor, and graduate of Mathematics Education from Lagos State University (LASU). She is dedicated to making Mathematics simple, meaningful, and enjoyable for learners of different ages and academic levels.\n\nThrough her teaching, she aims to build students' confidence, strengthen their problem-solving abilities, and inspire a genuine appreciation for Mathematics. She is the founder of  Learn Math with Faizah, an educational brand committed to making Mathematics accessible and engaging for both Nigerian and international learners.\n\nHer vision is to become an outstanding Mathematics educator whose knowledge, dedication, and impact inspire generations of learners.",
+      "experience": "5 years teaching experience at the primary level and two years teaching experience at the secondary level",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Faisat Lawal",
+      "createdAt": "2027-01-02T08:16:40.218+00:00",
+      "updatedAt": "2027-01-02T08:16:40.218+00:00"
+    },
+    {
+      "id": "tprof_c17b12989af13ca5",
+      "userId": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "fullName": "Olajide Samuel",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/505eb6e8-d985-480a-a6e3-e009c6069620.jpg",
+      "phone": "+2349055060855",
+      "whatsappNumber": "+2349055060855",
+      "state": "Ogun",
+      "lga": "Ijebu Ode",
+      "city": "Ijebu-Ode",
+      "location": "Ijebu-Ode, Ijebu Ode, Ogun",
+      "educationLevels": [
+        "primary_school"
+      ],
+      "examTypes": [
+        "Common Entrance"
+      ],
+      "expertise": [
+        "Mathematics and English Language"
+      ],
+      "academicStatus": "graduate",
+      "bio": "I'm Olajide Samuel. I'm a Mathematics and English Language Tutor. I help learners improve in their Mathematics lesson and English Language Grammar, pronunciation and reading skills.",
+      "experience": "3 years teaching experience",
+      "teachingMode": "online",
+      "status": "approved",
+      "organizationName": "Olajide Samuel",
+      "createdAt": "2027-01-02T09:14:41.38+00:00",
+      "updatedAt": "2027-01-02T09:14:41.38+00:00"
+    },
+    {
+      "id": "tprof_27c77194d3d4d094",
+      "userId": "add5cb32-47c9-47d1-a916-d4e3e120c778",
+      "fullName": "Daniel Onwuka",
+      "phone": "07051937441",
+      "whatsappNumber": "+2347051937441",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "city": "Ogba",
+      "location": "Ogba, Ikeja, Lagos",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "BECE / Junior WAEC",
+        "WAEC",
+        "JAMB / UTME"
+      ],
+      "expertise": [
+        "Chemistry",
+        "Geography",
+        "Basic science",
+        "maths for Junior school",
+        "Basic Technology"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I'm a patient teacher with practical methods to drive home lesson points. I make classes enjoyable, and easy to understand.",
+      "experience": "2",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Daniel Onwuka",
+      "createdAt": "2027-01-02T10:32:49.479+00:00",
+      "updatedAt": "2027-01-02T10:32:49.479+00:00"
+    },
+    {
+      "id": "tprof_8183b5751aabcd32",
+      "userId": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "fullName": "Ibrahim Salamot Yetunde",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/227a6f14-e318-4a38-a389-ffc3f36ab503.jpg",
+      "phone": "08105325133",
+      "whatsappNumber": "+2348105325133",
+      "state": "Ogun",
+      "lga": "Ikenne",
+      "city": "Iperu",
+      "location": "Iperu, Ikenne, Ogun",
+      "educationLevels": [
+        "primary_school"
+      ],
+      "examTypes": [
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "expertise": [
+        "Mathematics",
+        "English and Basic Science"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Hello!\nI am Tutor Yetunde. An experienced Mathematics, English Language and Science Tutor. I assist learners build their analytical, critical thinking and writing skills. I also help build confidence and remove phobia for a particular subject. I prepare learners for common entrance examinations and BECE examinations.\n\nI ensure my class is lively and give the best to my learners. A trial will convince you. Thank you!",
+      "experience": "5 years experience",
+      "teachingMode": "online",
+      "status": "approved",
+      "organizationName": "Ibrahim Salamot Yetunde",
+      "createdAt": "2027-01-02T09:54:03.988+00:00",
+      "updatedAt": "2027-01-02T09:54:03.988+00:00"
+    },
+    {
+      "id": "tprof_bf4265e1a0a585ca",
+      "userId": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "fullName": "Abdulrazaq Ridwan",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/a0e17c67-5aa3-439d-a7ec-959d6032bb5d.jpg",
+      "phone": "08124674796",
+      "whatsappNumber": "+2348124674796",
+      "state": "Nasarawa",
+      "lga": "Keffi",
+      "city": "Keffi",
+      "location": "Keffi, Keffi, Nasarawa",
+      "educationLevels": [
+        "secondary_school"
+      ],
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "NABTEB",
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "expertise": [
+        "Chemistry",
+        "Physics",
+        "Biology",
+        "Basic Science"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am a passionate and dedicated Chemistry teacher with classroom teaching experience. I specialise in simplifying complex Chemistry concepts through clear explanations, practical illustrations, step-by-step problem-solving and interactive lessons. My teaching approach focuses on building students' understanding, confidence and examination readiness while adapting lessons to their individual learning needs. I aim to make Chemistry and other science subjects engaging, accessible and enjoyable for every learner.",
+      "experience": "3 years",
+      "teachingMode": "both",
+      "status": "approved",
+      "organizationName": "Abdulrazaq Ridwan",
+      "createdAt": "2027-01-02T08:35:34.333+00:00",
+      "updatedAt": "2027-01-02T08:35:34.333+00:00"
     }
   ],
   "tutorApplications": [
@@ -88,6 +609,311 @@
       "submittedAt": "2026-12-30T08:27:36.959+00:00",
       "reviewedAt": "2026-12-30T08:28:19.724+00:00",
       "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_0dbf94f92227fbd4",
+      "userId": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "fullName": "Ajayi Oluwaseun Michael",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/303605bc-440b-4e6c-863d-e3983b770e6b.jpg",
+      "phone": "08162213124",
+      "whatsappNumber": "+2348162213124",
+      "state": "Oyo",
+      "lga": "Egbeda",
+      "city": "Alakia",
+      "location": "Alakia, Egbeda, Oyo",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "Common Entrance",
+        "BECE / Junior WAEC",
+        "NABTEB"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am a graduate of chemistry from federal University Of Agriculture Abeokuta Ogun State,as well as masters degree in chemistry from university of Ibadan,with post graduate diploma in education in view at national open university..\nI have passion for teaching this make me break down complex topics or demistfy my teaching to meet my students need thereby culminating in the proper understanding of the subject, which over the years resulted to their success.\nI am  examiner of NECO as well WAEC with six years marking experience this has help me in preparation of my students for those examination.",
+      "experience": "10years",
+      "expertise": [
+        "Chemistry",
+        "Biology"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "adminNote": "Automatically approved.",
+      "submittedAt": "2027-01-02T09:13:54.192+00:00",
+      "reviewedAt": "2027-01-02T09:13:54.193+00:00"
+    },
+    {
+      "id": "tapp_862e4ba8011a0b05",
+      "userId": "add5cb32-47c9-47d1-a916-d4e3e120c778",
+      "fullName": "Daniel Onwuka",
+      "phone": "07051937441",
+      "whatsappNumber": "+2347051937441",
+      "state": "Lagos",
+      "lga": "Ikeja",
+      "city": "Ogba",
+      "location": "Ogba, Ikeja, Lagos",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "BECE / Junior WAEC",
+        "WAEC",
+        "JAMB / UTME"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I'm a patient teacher with practical methods to drive home lesson points. I make classes enjoyable, and easy to understand.",
+      "experience": "2",
+      "expertise": [
+        "Chemistry",
+        "Geography",
+        "Basic science",
+        "maths for Junior school",
+        "Basic Technology"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "adminNote": "Automatically approved.",
+      "submittedAt": "2027-01-02T10:32:49.479+00:00",
+      "reviewedAt": "2027-01-02T10:32:49.479+00:00"
+    },
+    {
+      "id": "tapp_258b440e106afe94",
+      "userId": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "fullName": "Olajide Samuel",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/505eb6e8-d985-480a-a6e3-e009c6069620.jpg",
+      "phone": "+2349055060855",
+      "whatsappNumber": "+2349055060855",
+      "state": "Ogun",
+      "lga": "Ijebu Ode",
+      "city": "Ijebu-Ode",
+      "location": "Ijebu-Ode, Ijebu Ode, Ogun",
+      "educationLevel": "primary_school",
+      "examTypes": [
+        "Common Entrance"
+      ],
+      "academicStatus": "graduate",
+      "bio": "I'm Olajide Samuel. I'm a Mathematics and English Language Tutor. I help learners improve in their Mathematics lesson and English Language Grammar, pronunciation and reading skills.",
+      "experience": "3 years teaching experience",
+      "expertise": [
+        "Mathematics and English Language"
+      ],
+      "teachingMode": "online",
+      "status": "approved",
+      "adminNote": "Automatically approved.",
+      "submittedAt": "2027-01-02T09:14:41.379+00:00",
+      "reviewedAt": "2027-01-02T09:14:41.38+00:00"
+    },
+    {
+      "id": "tapp_7ff746d2908a72b3",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "fullName": "Alex",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/9562968d-d52f-48ed-9e67-7c9b7de3429d.jpg",
+      "phone": "+2348104601777",
+      "whatsappNumber": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "WAEC",
+        "JAMB / UTME"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "We give you the best tutorial on Mathematics on both JAMB and WAEC",
+      "experience": "10years",
+      "expertise": [
+        "Mathematics"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-01T09:05:43.288+00:00",
+      "reviewedAt": "2027-01-01T09:07:20.749+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_c8d372032b508cfd",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "fullName": "Khalid Jimoh",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/e5fd7638-6b02-4502-88c8-a05819272064.png",
+      "phone": "+2348104601777",
+      "whatsappNumber": "+2348104601777",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "NECO",
+        "WAEC"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Good chemistry Teacher",
+      "experience": "10years",
+      "expertise": [
+        "Chemistry"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-01T16:43:58.107+00:00",
+      "reviewedAt": "2027-01-01T16:45:52.041+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_504562e306d22aa9",
+      "userId": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "fullName": "Faisat Lawal",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/98a02e9c-7e39-4e60-8b35-0013941cc513.jpg",
+      "phone": "09010938365",
+      "whatsappNumber": "+2349010938365",
+      "state": "Lagos",
+      "lga": "Ifako-Ijaiye",
+      "city": "Ifako",
+      "location": "Ifako, Ifako-Ijaiye, Lagos",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Faizah is a passionate Mathematics educator, private tutor, and graduate of Mathematics Education from Lagos State University (LASU). She is dedicated to making Mathematics simple, meaningful, and enjoyable for learners of different ages and academic levels.\n\nThrough her teaching, she aims to build students' confidence, strengthen their problem-solving abilities, and inspire a genuine appreciation for Mathematics. She is the founder of  Learn Math with Faizah, an educational brand committed to making Mathematics accessible and engaging for both Nigerian and international learners.\n\nHer vision is to become an outstanding Mathematics educator whose knowledge, dedication, and impact inspire generations of learners.",
+      "experience": "5 years teaching experience at the primary level and two years teaching experience at the secondary level",
+      "expertise": [
+        "Mathematics"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-02T08:05:41.165+00:00",
+      "reviewedAt": "2027-01-02T08:16:40.218+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_921324294c86be33",
+      "userId": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "fullName": "Abdulrazaq Ridwan",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/a0e17c67-5aa3-439d-a7ec-959d6032bb5d.jpg",
+      "phone": "08124674796",
+      "whatsappNumber": "+2348124674796",
+      "state": "Nasarawa",
+      "lga": "Keffi",
+      "city": "Keffi",
+      "location": "Keffi, Keffi, Nasarawa",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "NABTEB",
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am a passionate and dedicated Chemistry teacher with classroom teaching experience. I specialise in simplifying complex Chemistry concepts through clear explanations, practical illustrations, step-by-step problem-solving and interactive lessons. My teaching approach focuses on building students' understanding, confidence and examination readiness while adapting lessons to their individual learning needs. I aim to make Chemistry and other science subjects engaging, accessible and enjoyable for every learner.",
+      "experience": "3 years",
+      "expertise": [
+        "Chemistry",
+        "Physics",
+        "Biology",
+        "Basic Science"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-02T08:31:10.658+00:00",
+      "reviewedAt": "2027-01-02T08:35:34.333+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_a840fd70c556fc66",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "fullName": "Yisa Ibrahim",
+      "phone": "07034041341",
+      "whatsappNumber": "+2347034041341",
+      "state": "Ogun",
+      "lga": "Ifo",
+      "city": "Ifo",
+      "location": "Ifo, Ifo, Ogun",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO",
+        "Common Entrance",
+        "NABTEB",
+        "BECE / Junior WAEC"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I am an environmentalist and educationist with master degree in environmental management.",
+      "experience": "Trained tutor",
+      "expertise": [
+        "Government",
+        "Islamic knowledge",
+        "economics",
+        "health Education"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-01T21:41:51.237+00:00",
+      "reviewedAt": "2027-01-01T23:24:53.383+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_3cbb08002884b25a",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "fullName": "Mariam Alabede",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/1a940693-0116-475a-97ef-58900a53d485.jpg",
+      "phone": "08026161184",
+      "whatsappNumber": "+2348026161184",
+      "state": "FCT",
+      "lga": "Bwari",
+      "city": "Kubwa",
+      "location": "Kubwa, Bwari, FCT",
+      "educationLevel": "primary_school",
+      "examTypes": [
+        "BECE / Junior WAEC",
+        "Common Entrance"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "I love impacting knowledge, I work with required curriculum, my class is engaging and full of fun",
+      "experience": "10 years teaching experience",
+      "expertise": [
+        "Mathematics",
+        "Yoruba and vocational skill"
+      ],
+      "teachingMode": "both",
+      "status": "approved",
+      "submittedAt": "2027-01-02T07:15:04.443+00:00",
+      "reviewedAt": "2027-01-02T08:16:45.283+00:00",
+      "reviewedBy": "a748c38c-3f2e-428d-bbd9-4ebedfd08907"
+    },
+    {
+      "id": "tapp_057947f64028ec9a",
+      "userId": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "fullName": "Ibrahim Salamot Yetunde",
+      "avatarUrl": "https://abuzjyqowvpwbpxzfkfq.supabase.co/storage/v1/object/public/grobaax-media/227a6f14-e318-4a38-a389-ffc3f36ab503.jpg",
+      "phone": "08105325133",
+      "whatsappNumber": "+2348105325133",
+      "state": "Ogun",
+      "lga": "Ikenne",
+      "city": "Iperu",
+      "location": "Iperu, Ikenne, Ogun",
+      "educationLevel": "primary_school",
+      "examTypes": [
+        "Common Entrance",
+        "BECE / Junior WAEC"
+      ],
+      "academicStatus": "professional_tutor",
+      "bio": "Hello!\nI am Tutor Yetunde. An experienced Mathematics, English Language and Science Tutor. I assist learners build their analytical, critical thinking and writing skills. I also help build confidence and remove phobia for a particular subject. I prepare learners for common entrance examinations and BECE examinations.\n\nI ensure my class is lively and give the best to my learners. A trial will convince you. Thank you!",
+      "experience": "5 years experience",
+      "expertise": [
+        "Mathematics",
+        "English and Basic Science"
+      ],
+      "teachingMode": "online",
+      "status": "approved",
+      "adminNote": "Automatically approved.",
+      "submittedAt": "2027-01-02T09:54:03.988+00:00",
+      "reviewedAt": "2027-01-02T09:54:03.988+00:00"
     }
   ],
   "tutorials": [
@@ -117,6 +943,111 @@
       "status": "published",
       "createdAt": "2026-12-30T09:13:32.449+00:00",
       "updatedAt": "2026-12-30T09:13:32.449+00:00"
+    },
+    {
+      "id": "tut_21e2d81ed691b63c",
+      "tutorProfileId": "tprof_4c1845070d917903",
+      "tutorUserId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "title": "Chemistry advance Knowledge",
+      "category": "Chemistry",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "NECO",
+        "WAEC"
+      ],
+      "subject": "Chemistry",
+      "shortDescription": "I can teach you a chemistry from basic level to advance level",
+      "detailedDescription": "This tutorial is for senior secondary 1 -3,  kindly Book our service for tutorial.\nI'm only available in Monday, Wednesday, Friday, 5pm - 7pm",
+      "skillsCovered": [
+        "Basic - Advance Topic in chemistry"
+      ],
+      "keywords": [],
+      "teachingMode": "both",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Ijapo",
+      "location": "Ijapo, Akure South, Ondo",
+      "status": "published",
+      "createdAt": "2027-01-01T16:48:14.604+00:00",
+      "updatedAt": "2027-01-01T17:01:27.705+00:00"
+    },
+    {
+      "id": "tut_40a8535b0a041d9d",
+      "tutorProfileId": "tprof_4c1845070d917903",
+      "tutorUserId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "title": "Mathematics Boss",
+      "category": "Mathematics",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "NECO",
+        "WAEC",
+        "NABTEB"
+      ],
+      "subject": "Mathematics",
+      "shortDescription": "Let me give you all what you need in your mathematics level of comprehension.",
+      "detailedDescription": "Let me give you all what you need in your mathematics level of comprehension.",
+      "skillsCovered": [],
+      "keywords": [],
+      "teachingMode": "both",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "status": "published",
+      "createdAt": "2027-01-02T08:44:21.7+00:00",
+      "updatedAt": "2027-01-02T08:44:21.7+00:00"
+    },
+    {
+      "id": "tut_f1d6d80845f72a75",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "title": "Physics studies",
+      "category": "Physics",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC",
+        "NECO"
+      ],
+      "subject": "Physics",
+      "shortDescription": "Physics tutorial for ss1 -ss3 students",
+      "detailedDescription": "I will give you good tutorial on physics studies",
+      "skillsCovered": [],
+      "keywords": [],
+      "teachingMode": "both",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "status": "published",
+      "createdAt": "2026-12-31T10:34:20.209+00:00",
+      "updatedAt": "2026-12-31T10:34:20.209+00:00"
+    },
+    {
+      "id": "tut_b9898faf849e1496",
+      "tutorProfileId": "tprof_ced48bb6fbbe787f",
+      "tutorUserId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "title": "Mathematics Class for sss schools",
+      "category": "Mathematics",
+      "educationLevel": "secondary_school",
+      "examTypes": [
+        "JAMB / UTME",
+        "WAEC"
+      ],
+      "subject": "Mathematics",
+      "shortDescription": "",
+      "detailedDescription": "",
+      "skillsCovered": [],
+      "keywords": [],
+      "teachingMode": "both",
+      "state": "Ondo",
+      "lga": "Akure South",
+      "city": "Akure",
+      "location": "Akure, Akure South, Ondo",
+      "status": "published",
+      "createdAt": "2027-01-01T09:29:11.871+00:00",
+      "updatedAt": "2027-01-01T09:29:11.871+00:00"
     }
   ],
   "categories": [
@@ -309,6 +1240,16 @@
       "iconName": "book",
       "isPopular": false,
       "createdAt": "2026-12-30T08:30:55.083+00:00"
+    },
+    {
+      "id": "cat_f15f9efea3b8daca",
+      "name": "Shoe making",
+      "slug": "shoe-making",
+      "educationLevel": "skills_vocational",
+      "description": "Lessons in Shoe making",
+      "iconName": "book",
+      "isPopular": true,
+      "createdAt": "2027-01-02T08:21:39.053+00:00"
     }
   ],
   "subjects": [
@@ -515,10 +1456,28 @@
   ],
   "subscriptionPlans": [
     {
+      "id": "plan_free",
+      "name": "Free",
+      "billingCycle": "monthly",
+      "priceNgn": 0,
+      "durationDays": 30,
+      "maxTutorials": 3,
+      "features": [
+        "Add up to 3 tutorials (limited preview only)",
+        "Tutor identity, name & photo stay hidden",
+        "WhatsApp & booking connections disabled",
+        "Upgrade to Starter or Pro for full visibility"
+      ],
+      "isActive": true,
+      "isRecommended": false,
+      "createdAt": "2026-10-04T10:49:14.837+00:00",
+      "updatedAt": "2026-10-04T10:49:14.837+00:00"
+    },
+    {
       "id": "plan_starter",
       "name": "Starter",
       "billingCycle": "monthly",
-      "priceNgn": 2000,
+      "priceNgn": 750,
       "durationDays": 30,
       "maxTutorials": 5,
       "features": [
@@ -529,14 +1488,14 @@
       ],
       "isActive": true,
       "isRecommended": false,
-      "createdAt": "2026-10-02T08:03:46.137Z",
-      "updatedAt": "2026-10-02T08:03:46.137Z"
+      "createdAt": "2026-10-02T08:03:46.137+00:00",
+      "updatedAt": "2026-12-31T10:27:34.828+00:00"
     },
     {
       "id": "plan_pro",
       "name": "Pro",
       "billingCycle": "monthly",
-      "priceNgn": 4000,
+      "priceNgn": 1450,
       "durationDays": 30,
       "maxTutorials": 10,
       "features": [
@@ -548,8 +1507,8 @@
       ],
       "isActive": true,
       "isRecommended": true,
-      "createdAt": "2026-10-02T08:03:46.137Z",
-      "updatedAt": "2026-10-02T08:03:46.137Z"
+      "createdAt": "2026-10-02T08:03:46.137+00:00",
+      "updatedAt": "2026-12-31T10:26:49.985+00:00"
     },
     {
       "id": "plan_monthly",
@@ -622,8 +1581,26 @@
       "source": "sandbox",
       "remindersSent": [],
       "createdAt": "2026-12-30T08:30:38.297+00:00",
-      "updatedAt": "2026-12-31T08:03:53.228Z",
+      "updatedAt": "2027-01-02T10:50:41.828Z",
       "maxTutorials": 5
+    },
+    {
+      "id": "sub_37ff7a23dcbc1b8f",
+      "tutorUserId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "tutorProfileId": "tprof_4c1845070d917903",
+      "planId": "plan_starter",
+      "planName": "Starter",
+      "billingCycle": "monthly",
+      "priceNgn": 750,
+      "maxTutorials": 5,
+      "status": "active",
+      "startedAt": "2027-01-01T16:56:59.767+00:00",
+      "expiresAt": "2027-01-31T16:56:59.767+00:00",
+      "lastPaymentRef": "TCH-1798822265139-16C6422F5965",
+      "source": "paystack",
+      "remindersSent": [],
+      "createdAt": "2027-01-01T16:56:59.767+00:00",
+      "updatedAt": "2027-01-02T10:50:41.828Z"
     }
   ],
   "payments": [
@@ -652,6 +1629,94 @@
       "paidAt": "2026-12-30T08:30:38.297+00:00",
       "verifiedAt": "2026-12-30T08:30:38.297+00:00",
       "createdAt": "2026-12-30T08:30:34.424+00:00"
+    },
+    {
+      "id": "pay_a366e50d4af5dd68",
+      "reference": "TCH-1798822265139-16C6422F5965",
+      "tutorUserId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "planId": "plan_starter",
+      "planName": "Starter",
+      "amountNgn": 750,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "verified",
+      "paidAt": "2027-01-01T16:56:59.767+00:00",
+      "verifiedAt": "2027-01-01T16:56:59.767+00:00",
+      "createdAt": "2027-01-01T16:51:05.858+00:00"
+    },
+    {
+      "id": "pay_b9033fd3fb5b7976",
+      "reference": "TCH-1798712676754-54DDEF81ED3C",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_pro",
+      "planName": "Pro",
+      "amountNgn": 4000,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "createdAt": "2026-12-31T10:24:37.452+00:00"
+    },
+    {
+      "id": "pay_0b99abbad6a53daf",
+      "reference": "TCH-1798710069775-5DC542D786F6",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_pro",
+      "planName": "Pro",
+      "amountNgn": 4000,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "authorizationUrl": "https://checkout.paystack.com/8c6dxxi3rwld6p3",
+      "createdAt": "2026-12-31T09:41:10+00:00"
+    },
+    {
+      "id": "pay_b597c2d89fbea174",
+      "reference": "TCH-1798710006525-1F7FD77AA290",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_pro",
+      "planName": "Pro",
+      "amountNgn": 4000,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "authorizationUrl": "https://checkout.paystack.com/uxebyqpjf9jkti4",
+      "createdAt": "2026-12-31T09:40:06.875+00:00"
+    },
+    {
+      "id": "pay_eddb722f33eb8f6f",
+      "reference": "TCH-1798822646380-BFEA0133D564",
+      "tutorUserId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "planId": "plan_starter",
+      "planName": "Starter",
+      "amountNgn": 750,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "createdAt": "2027-01-01T16:57:27.055+00:00"
+    },
+    {
+      "id": "pay_cacff7ca4a1a13f6",
+      "reference": "TCH-1798794007357-7B5BC1682076",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_pro",
+      "planName": "Pro",
+      "amountNgn": 1450,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "createdAt": "2027-01-01T09:00:09.651+00:00"
+    },
+    {
+      "id": "pay_7dd84fbff2367d29",
+      "reference": "TCH-1798713050973-EA80D435608D",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "planId": "plan_pro",
+      "planName": "Pro",
+      "amountNgn": 1450,
+      "currency": "NGN",
+      "gateway": "paystack",
+      "status": "pending",
+      "createdAt": "2026-12-31T10:30:51.697+00:00"
     }
   ],
   "tutorLearnerConnections": [
@@ -669,6 +1734,37 @@
       "status": "accepted",
       "invitedAt": "2026-12-30T09:37:08.594+00:00",
       "respondedAt": "2026-12-30T09:39:36.283+00:00"
+    },
+    {
+      "id": "conn_965066f1bf19ae8c",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Jinadu Abdulgaffar",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "learnerEmail": "basmockzy@gmail.com",
+      "tutorialId": "tut_8dde72d04704759c",
+      "tutorialTitle": "Mathematics Tutorial",
+      "initiatedBy": "learner",
+      "status": "accepted",
+      "invitedAt": "2026-12-31T11:47:01.514+00:00",
+      "respondedAt": "2026-12-31T12:17:22.373+00:00"
+    },
+    {
+      "id": "conn_a5d9d89952ced160",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Jinadu Abdulgaffar",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "learnerEmail": "basmockzy@gmail.com",
+      "tutorialId": "tut_f1d6d80845f72a75",
+      "tutorialTitle": "Physics studies",
+      "initiatedBy": "learner",
+      "learnerMessage": "I want to learn too",
+      "status": "accepted",
+      "invitedAt": "2026-12-31T10:49:23.801+00:00",
+      "respondedAt": "2026-12-31T12:17:28.068+00:00"
     }
   ],
   "learningRecords": [
@@ -686,6 +1782,35 @@
       "completedAt": "2026-12-30T09:39:44.888+00:00",
       "createdAt": "2026-12-30T09:39:36.283+00:00",
       "updatedAt": "2026-12-30T09:39:44.888+00:00"
+    },
+    {
+      "id": "lrec_ab3831a3ece5a8f3",
+      "connectionId": "conn_a5d9d89952ced160",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Jinadu Abdulgaffar",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "tutorialId": "tut_f1d6d80845f72a75",
+      "tutorialTitle": "Physics studies",
+      "status": "active",
+      "createdAt": "2026-12-31T12:17:28.068+00:00",
+      "updatedAt": "2026-12-31T12:17:28.068+00:00"
+    },
+    {
+      "id": "lrec_46b24085752ac69a",
+      "connectionId": "conn_965066f1bf19ae8c",
+      "tutorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "tutorProfileId": "tprof_cbc766a5adc1e67e",
+      "tutorName": "Jinadu Abdulgaffar",
+      "learnerUserId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "learnerName": "Jinadu Abdulgaffar Abdulgaffar",
+      "tutorialId": "tut_8dde72d04704759c",
+      "tutorialTitle": "Mathematics Tutorial",
+      "status": "completed",
+      "completedAt": "2027-01-01T10:39:01.447+00:00",
+      "createdAt": "2026-12-31T12:17:22.373+00:00",
+      "updatedAt": "2027-01-01T10:39:01.447+00:00"
     }
   ],
   "examinations": [
@@ -801,6 +1926,626 @@
   ],
   "notifications": [
     {
+      "id": "ntf_81ee7ca5e49a4def",
+      "userId": "add5cb32-47c9-47d1-a916-d4e3e120c778",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T10:32:50.721+00:00"
+    },
+    {
+      "id": "ntf_4f62556c79e58488",
+      "userId": "add5cb32-47c9-47d1-a916-d4e3e120c778",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T10:30:44.199+00:00"
+    },
+    {
+      "id": "ntf_c02152559d194eb4",
+      "userId": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T09:54:04.343+00:00"
+    },
+    {
+      "id": "ntf_bac1635a01c38de2",
+      "userId": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:53:58.45+00:00"
+    },
+    {
+      "id": "ntf_a06e9b7eceb9e025",
+      "userId": "048ed3ef-ff43-4096-86e0-082cf7150ea0",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:47:09.197+00:00"
+    },
+    {
+      "id": "ntf_375ec8e54cc4b382",
+      "userId": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T09:14:41.802+00:00"
+    },
+    {
+      "id": "ntf_add6824d3e9d975e",
+      "userId": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T09:13:55.003+00:00"
+    },
+    {
+      "id": "ntf_8ba8f3eb45a8d8ce",
+      "userId": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:12:09.076+00:00"
+    },
+    {
+      "id": "ntf_a3bf52c3df3b2a78",
+      "userId": "6cab8d1c-9516-4215-aec8-6f50d7995dcb",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:12:09.066+00:00"
+    },
+    {
+      "id": "ntf_0f789ca4f64b5660",
+      "userId": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:11:34.786+00:00"
+    },
+    {
+      "id": "ntf_e1bc65cf99508553",
+      "userId": "ddaf0323-f4b0-46d4-8f82-b68677465dad",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:11:14.959+00:00"
+    },
+    {
+      "id": "ntf_dcb6eec4994ed21e",
+      "userId": "93fc58f4-72b7-4bd4-9ebf-4e690ee174ad",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:03:50.457+00:00"
+    },
+    {
+      "id": "ntf_0f0c629f827815d1",
+      "userId": "ddaf0323-f4b0-46d4-8f82-b68677465dad",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T09:03:20.677+00:00"
+    },
+    {
+      "id": "ntf_23c29fc5aac6de4f",
+      "userId": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T08:35:34.725+00:00"
+    },
+    {
+      "id": "ntf_2e432ba4e7c3a421",
+      "userId": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": false,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-02T08:31:10.658+00:00"
+    },
+    {
+      "id": "ntf_4f4d57f298fe39e0",
+      "userId": "f912cb9b-da08-441c-aacf-0619fcce92ed",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T08:31:05.175+00:00"
+    },
+    {
+      "id": "ntf_2956245adb90bd1c",
+      "userId": "f37f9e4a-0f59-4801-869e-33bab8cd5149",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T08:23:47.371+00:00"
+    },
+    {
+      "id": "ntf_aac5c23b2e87f997",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T08:16:45.405+00:00"
+    },
+    {
+      "id": "ntf_776d26776e964fa7",
+      "userId": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and add tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-02T08:16:40.418+00:00"
+    },
+    {
+      "id": "ntf_cbc2d3e6fe466ee4",
+      "userId": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": true,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-02T08:05:41.165+00:00"
+    },
+    {
+      "id": "ntf_dff865bb28d1cab8",
+      "userId": "977c1164-9bc7-4913-93d6-90753bce2f58",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T07:57:39.964+00:00"
+    },
+    {
+      "id": "ntf_f611b88b3eaab687",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": false,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-02T07:15:04.444+00:00"
+    },
+    {
+      "id": "ntf_1e5de9ce87781aa4",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T07:11:56.361+00:00"
+    },
+    {
+      "id": "ntf_b57f94a7d0139ae0",
+      "userId": "0dd8b924-6677-48e8-9b25-fbdc923a9613",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T07:06:41.212+00:00"
+    },
+    {
+      "id": "ntf_caed1059011f3516",
+      "userId": "36d0d77b-0ccc-4d6f-ad05-271a84fc9ab6",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T06:31:16.178+00:00"
+    },
+    {
+      "id": "ntf_d1f35c1270664c15",
+      "userId": "36d0d77b-0ccc-4d6f-ad05-271a84fc9ab6",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-02T06:28:49.276+00:00"
+    },
+    {
+      "id": "ntf_64c2753490f15ae7",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:24:53.384+00:00"
+    },
+    {
+      "id": "ntf_3bed9724276ed2d9",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "tutor_reactivated",
+      "title": "Tutor account reactivated",
+      "message": "Your tutor profile has been reactivated. If you have an active subscription, your published tutorials are visible again.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:23:53.772+00:00"
+    },
+    {
+      "id": "ntf_d54dcc46b68e9b81",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:21:59.965+00:00"
+    },
+    {
+      "id": "ntf_3232a6ccd3455192",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:11:20.746+00:00"
+    },
+    {
+      "id": "ntf_fc17ad953a6ea60d",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:11:09.037+00:00"
+    },
+    {
+      "id": "ntf_c3e73d78c4adcce2",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:08:24.794+00:00"
+    },
+    {
+      "id": "ntf_77120ede7b7ad7b6",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:04:32.839+00:00"
+    },
+    {
+      "id": "ntf_c7d6ef40dfaa0a03",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T23:00:51.91+00:00"
+    },
+    {
+      "id": "ntf_76626909f4e183da",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": false,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T22:58:59.459+00:00"
+    },
+    {
+      "id": "ntf_c382625696e05eaf",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T21:42:00.686+00:00"
+    },
+    {
+      "id": "ntf_4560be6e454dde1d",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": false,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-01T21:41:51.237+00:00"
+    },
+    {
+      "id": "ntf_e37a78d007e5d34a",
+      "userId": "ed34418e-70bb-4695-99dd-571ec631dba8",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": false,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T21:39:50.607+00:00"
+    },
+    {
+      "id": "ntf_3fe2c589f19dc1c6",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "subscription_activated",
+      "title": "Subscription activated",
+      "message": "Your Starter plan (₦750) is active until 1/31/2027.",
+      "isRead": true,
+      "actionRoute": "/tutor/tutorials",
+      "createdAt": "2027-01-01T16:56:59.802+00:00"
+    },
+    {
+      "id": "ntf_83887ef800186b72",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T16:50:50.099+00:00"
+    },
+    {
+      "id": "ntf_29d3e15678b00ca7",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T16:45:52.042+00:00"
+    },
+    {
+      "id": "ntf_99c2f3e2d9494b59",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T16:45:23.911+00:00"
+    },
+    {
+      "id": "ntf_a35f660cc64f2c29",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T16:45:21.254+00:00"
+    },
+    {
+      "id": "ntf_95b1092bacb7967f",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T16:44:05.195+00:00"
+    },
+    {
+      "id": "ntf_be830d7c1a14ed2f",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": true,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-01T16:43:58.107+00:00"
+    },
+    {
+      "id": "ntf_1e19efd6f1d9fbf9",
+      "userId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T16:41:00.126+00:00"
+    },
+    {
+      "id": "ntf_83f1b91c47498d2e",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Mathematics Tutorial\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2027-01-01T10:39:01.448+00:00"
+    },
+    {
+      "id": "ntf_f64fa02a30188f7a",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "type": "application_approved",
+      "title": "Your tutor profile is approved!",
+      "message": "Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.",
+      "isRead": true,
+      "actionRoute": "/tutor",
+      "createdAt": "2027-01-01T09:07:20.749+00:00"
+    },
+    {
+      "id": "ntf_81661beb36a39fe4",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "type": "application_submitted",
+      "title": "Tutor application submitted",
+      "message": "Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.",
+      "isRead": true,
+      "actionRoute": "/profile",
+      "createdAt": "2027-01-01T09:05:43.288+00:00"
+    },
+    {
+      "id": "ntf_c271033fc55f0dbf",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T09:03:51.388+00:00"
+    },
+    {
+      "id": "ntf_715ca7db6538c8d3",
+      "userId": "90a677a6-d8bd-4058-8f8f-ce2a58edc0d1",
+      "type": "welcome",
+      "title": "Welcome to Grobaax",
+      "message": "Find tutors near your location for primary school, secondary school, exam preparation, or practical skills.",
+      "isRead": true,
+      "actionRoute": "/search",
+      "createdAt": "2027-01-01T09:02:19.944+00:00"
+    },
+    {
+      "id": "ntf_fcd36b8517f0877f",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Physics studies\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2027-01-01T09:00:59.954+00:00"
+    },
+    {
+      "id": "ntf_25a833c8d79d314f",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Physics studies\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2027-01-01T09:00:59.883+00:00"
+    },
+    {
+      "id": "ntf_c19d3231109f91a1",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Mathematics Tutorial\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2027-01-01T09:00:52.133+00:00"
+    },
+    {
+      "id": "ntf_29aa1201304fb698",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Physics studies\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-31T17:09:00.008+00:00"
+    },
+    {
+      "id": "ntf_288f36e46fa1d144",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Mathematics Tutorial\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-31T17:08:55.931+00:00"
+    },
+    {
+      "id": "ntf_abe573bed12b8076",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "tutorial_completed",
+      "title": "Tutoring marked as completed",
+      "message": "Jinadu Abdulgaffar marked \"Mathematics Tutorial\" as completed. Your tutor can now assign an examination or award a certificate.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-31T17:08:51.223+00:00"
+    },
+    {
+      "id": "ntf_b404d6619daa0715",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "booking_accepted",
+      "title": "Booking request accepted!",
+      "message": "Jinadu Abdulgaffar added you as a learner for \"Physics studies\". Your progress, exams, and certificates will appear in My Tutorials.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-31T12:17:28.069+00:00"
+    },
+    {
+      "id": "ntf_dcbf41d98fb39b23",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "booking_accepted",
+      "title": "Booking request accepted!",
+      "message": "Jinadu Abdulgaffar added you as a learner for \"Mathematics Tutorial\". Your progress, exams, and certificates will appear in My Tutorials.",
+      "isRead": true,
+      "actionRoute": "/profile/learning",
+      "createdAt": "2026-12-31T12:17:22.373+00:00"
+    },
+    {
+      "id": "ntf_da80ff4377503ef1",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "booking_request",
+      "title": "New learner booking request",
+      "message": "Jinadu Abdulgaffar Abdulgaffar requested to book \"Mathematics Tutorial\". Review and accept in My Learners to add them to your list.",
+      "isRead": true,
+      "actionRoute": "/tutor/learners",
+      "createdAt": "2026-12-31T11:47:01.515+00:00"
+    },
+    {
+      "id": "ntf_be706cb5dca84ce7",
+      "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "type": "booking_request",
+      "title": "New learner booking request",
+      "message": "Jinadu Abdulgaffar Abdulgaffar requested to book \"Physics studies\". Review and accept in My Learners to add them to your list.",
+      "isRead": true,
+      "actionRoute": "/tutor/learners",
+      "createdAt": "2026-12-31T10:49:23.801+00:00"
+    },
+    {
+      "id": "ntf_2f9c5f429501943e",
+      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
+      "type": "certificate_awarded",
+      "title": "You received a new certificate!",
+      "message": "Grobaax Tutor awarded you \"Certificate of Achievement\" for \"General Tutoring\". Download your PDF or share the verification ID anytime.",
+      "isRead": true,
+      "actionRoute": "/profile/certificates",
+      "createdAt": "2026-12-30T09:45:55.514+00:00"
+    },
+    {
       "id": "ntf_dfe450daf20563a1",
       "userId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
       "type": "exam_result",
@@ -836,19 +2581,9 @@
       "type": "tutorial_completed",
       "title": "Tutoring marked as completed",
       "message": "Grobaax Tutor marked \"General Tutoring\" as completed. Your tutor can now assign an examination or award a certificate.",
-      "isRead": false,
+      "isRead": true,
       "actionRoute": "/profile/learning",
       "createdAt": "2026-12-30T09:39:44.888+00:00"
-    },
-    {
-      "id": "ntf_2f9c5f429501943e",
-      "userId": "ed13b628-6281-4ff5-80af-e837e2da9364",
-      "type": "certificate_awarded",
-      "title": "You received a new certificate!",
-      "message": "Grobaax Tutor awarded you \"Certificate of Achievement\" for \"General Tutoring\". Download your PDF or share the verification ID anytime.",
-      "isRead": true,
-      "actionRoute": "/profile/certificates",
-      "createdAt": "2026-12-30T09:45:55.514+00:00"
     },
     {
       "id": "ntf_89f96f95911a8966",
@@ -856,7 +2591,7 @@
       "type": "booking_accepted",
       "title": "Booking request accepted!",
       "message": "Grobaax Tutor added you as a learner for \"General Tutoring\". Your progress, exams, and certificates will appear in My Tutorials.",
-      "isRead": false,
+      "isRead": true,
       "actionRoute": "/profile/learning",
       "createdAt": "2026-12-30T09:39:36.283+00:00"
     },
@@ -978,6 +2713,523 @@
       "entityId": "plan_starter",
       "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
       "createdAt": "2026-12-31T09:34:19.966+00:00"
+    },
+    {
+      "id": "aud_dbd7474e2f1276d3",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "CATEGORY_CREATED",
+      "entityType": "category",
+      "entityId": "cat_f15f9efea3b8daca",
+      "details": "Added category Shoe making.",
+      "createdAt": "2027-01-02T08:21:39.053+00:00"
+    },
+    {
+      "id": "aud_166a37cabc4419ec",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_504562e306d22aa9",
+      "details": "Faisat Lawal marked as approved. ",
+      "createdAt": "2027-01-02T08:16:40.472+00:00"
+    },
+    {
+      "id": "aud_d00472701ac4602b",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "SETTINGS_UPDATED",
+      "entityType": "settings",
+      "entityId": "platform",
+      "details": "Updated platform and contact settings.",
+      "createdAt": "2027-01-02T08:20:46.88+00:00"
+    },
+    {
+      "id": "aud_77f8c34cbc44e25c",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_c8d372032b508cfd",
+      "details": "Khalid Jimoh marked as approved. ",
+      "createdAt": "2027-01-01T16:45:23.911+00:00"
+    },
+    {
+      "id": "aud_e31f1221ec4c8088",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:41.602+00:00"
+    },
+    {
+      "id": "aud_bfb654bd7237d286",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:41.418+00:00"
+    },
+    {
+      "id": "aud_bd4e48488904b5c9",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:41.266+00:00"
+    },
+    {
+      "id": "aud_b1630fa8939de4b1",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:40.705+00:00"
+    },
+    {
+      "id": "aud_98bb994639f271f8",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:38.98+00:00"
+    },
+    {
+      "id": "aud_539f4b4b33024ffa",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T05:57:27.289+00:00"
+    },
+    {
+      "id": "aud_5ea355b30c425855",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T05:58:57.158+00:00"
+    },
+    {
+      "id": "aud_722aa29bd3b48546",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:19:37.592+00:00"
+    },
+    {
+      "id": "aud_e70044004cc6a127",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:10:50.835+00:00"
+    },
+    {
+      "id": "aud_0f6b00b47cb234ca",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_SUSPENDED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_c8d372032b508cfd",
+      "details": "Khalid Jimoh marked as suspended. ",
+      "createdAt": "2027-01-01T23:22:16.486+00:00"
+    },
+    {
+      "id": "aud_60b466565d9d0ceb",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:08:24.794+00:00"
+    },
+    {
+      "id": "aud_7662d4012293d75e",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:03:46.488+00:00"
+    },
+    {
+      "id": "aud_3edf1ed1e160900d",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:04:32.839+00:00"
+    },
+    {
+      "id": "aud_2dedbac9bcb28832",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:02:08.098+00:00"
+    },
+    {
+      "id": "aud_42cbe9f2e493dc43",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "SETTINGS_UPDATED",
+      "entityType": "settings",
+      "entityId": "platform",
+      "details": "Updated platform and contact settings (channels set: Email, WhatsApp, Phone, Hours).",
+      "createdAt": "2027-01-02T08:37:02.213+00:00"
+    },
+    {
+      "id": "aud_908136a747f93122",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "SETTINGS_UPDATED",
+      "entityType": "settings",
+      "entityId": "platform",
+      "details": "Updated platform and contact settings (channels set: Email, WhatsApp).",
+      "createdAt": "2027-01-02T08:34:44.335+00:00"
+    },
+    {
+      "id": "aud_99438c870fe7be63",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTORIAL_PUBLISHED",
+      "entityType": "tutorial",
+      "entityId": "tut_21e2d81ed691b63c",
+      "details": "\"Chemistry advance Knowledge\" set to published. ",
+      "createdAt": "2027-01-01T23:20:30.805+00:00"
+    },
+    {
+      "id": "aud_5bf7fb25cc1a50b5",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTORIAL_SUSPENDED",
+      "entityType": "tutorial",
+      "entityId": "tut_21e2d81ed691b63c",
+      "details": "\"Chemistry advance Knowledge\" set to suspended. ",
+      "createdAt": "2027-01-01T23:20:21.409+00:00"
+    },
+    {
+      "id": "aud_24d4d0b4e03bf004",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:24:53.384+00:00"
+    },
+    {
+      "id": "aud_5ed4b33f00cd59f4",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_c8d372032b508cfd",
+      "details": "Khalid Jimoh marked as approved. ",
+      "createdAt": "2027-01-01T16:45:21.254+00:00"
+    },
+    {
+      "id": "aud_123c40063c379ae6",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:21:59.965+00:00"
+    },
+    {
+      "id": "aud_cc2617ef674dd0d1",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_REACTIVATED",
+      "entityType": "tutorProfile",
+      "entityId": "tprof_4c1845070d917903",
+      "details": "Khalid Jimoh set to approved.",
+      "createdAt": "2027-01-01T23:23:53.772+00:00"
+    },
+    {
+      "id": "aud_787cc1031c8f06f0",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T22:58:36.319+00:00"
+    },
+    {
+      "id": "aud_6facdd20085861de",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T05:59:02.648+00:00"
+    },
+    {
+      "id": "aud_fd7bbe5d9d26719f",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T05:59:02.44+00:00"
+    },
+    {
+      "id": "aud_a060e29a52ccabf7",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_7ff746d2908a72b3",
+      "details": "Alex marked as approved. ",
+      "createdAt": "2027-01-01T09:07:20.749+00:00"
+    },
+    {
+      "id": "aud_24c544454db29da6",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_pro",
+      "details": "Updated plan Pro (₦1500, 10 tutorials / 30 days).",
+      "createdAt": "2026-12-31T09:35:16.148+00:00"
+    },
+    {
+      "id": "aud_74f139ee468f7914",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_921324294c86be33",
+      "details": "Abdulrazaq Ridwan marked as approved. ",
+      "createdAt": "2027-01-02T08:35:34.85+00:00"
+    },
+    {
+      "id": "aud_45d565406a0ec969",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T08:17:04.886+00:00"
+    },
+    {
+      "id": "aud_14cf3c80a6a835fe",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_3cbb08002884b25a",
+      "details": "Mariam Alabede marked as approved. ",
+      "createdAt": "2027-01-02T08:16:45.442+00:00"
+    },
+    {
+      "id": "aud_1d035a7e053904e8",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:11:09.037+00:00"
+    },
+    {
+      "id": "aud_509b1be368559536",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:01:21.045+00:00"
+    },
+    {
+      "id": "aud_5244c397ebf48f81",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:11:20.746+00:00"
+    },
+    {
+      "id": "aud_2e18406c25a016bf",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_pro",
+      "details": "Updated plan Pro (₦1450, 10 tutorials / 30 days).",
+      "createdAt": "2026-12-31T10:26:50.101+00:00"
+    },
+    {
+      "id": "aud_d88d0140b2fa2c48",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T10:26:16.013+00:00"
+    },
+    {
+      "id": "aud_46985d868472520a",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-02T05:56:41.896+00:00"
+    },
+    {
+      "id": "aud_ad98a089cddae490",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_c8d372032b508cfd",
+      "details": "Khalid Jimoh marked as approved. ",
+      "createdAt": "2027-01-01T16:45:52.042+00:00"
+    },
+    {
+      "id": "aud_142efbedac5ee632",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Grobaax Administrator",
+      "actorRole": "admin",
+      "action": "PLAN_UPDATED",
+      "entityType": "subscriptionPlan",
+      "entityId": "plan_starter",
+      "details": "Updated plan Starter (₦750, 5 tutorials / 30 days).",
+      "createdAt": "2026-12-31T10:27:34.909+00:00"
+    },
+    {
+      "id": "aud_7a0621c63be03c7e",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T23:01:23.673+00:00"
+    },
+    {
+      "id": "aud_3fcda0b6f541ed82",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_SUSPENDED",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to suspended.",
+      "createdAt": "2027-01-01T18:33:04.066+00:00"
+    },
+    {
+      "id": "aud_c67b1275218fe801",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T23:00:51.91+00:00"
+    },
+    {
+      "id": "aud_14db85eb73d9a172",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "USER_ACTIVE",
+      "entityType": "user",
+      "entityId": "3457efa9-bfc3-4405-89c9-543a5512a267",
+      "details": "jinadubidemi4@gmail.com set to active.",
+      "createdAt": "2027-01-01T18:33:22.525+00:00"
+    },
+    {
+      "id": "aud_d80939e2580768d3",
+      "actorUserId": "a748c38c-3f2e-428d-bbd9-4ebedfd08907",
+      "actorName": "Adesanya olarenwaju",
+      "actorRole": "admin",
+      "action": "TUTOR_APPLICATION_APPROVED",
+      "entityType": "tutorApplication",
+      "entityId": "tapp_a840fd70c556fc66",
+      "details": "Yisa Ibrahim marked as approved. ",
+      "createdAt": "2027-01-01T22:58:59.459+00:00"
     }
   ],
   "settings": {
@@ -987,7 +3239,11 @@
     "deepColor": "#0B47A1",
     "lightColor": "#60A5FA",
     "iceColor": "#F5F8FF",
-    "supportEmail": "support@grobaax.com",
-    "allowReapplyAfterRejection": true
+    "supportEmail": "grobaaxapp@gmail.com",
+    "allowReapplyAfterRejection": true,
+    "supportWhatsapp": "+2348104601777",
+    "supportTelegram": "",
+    "supportPhone": "+2348104601777",
+    "supportHours": "Mon - Sat ( 8:00am - 6:00pm)"
   }
 }

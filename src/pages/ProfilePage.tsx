@@ -344,14 +344,29 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
             ))}
 
             {user.isApprovedTutor && (
-              <button
-                type="button"
-                onClick={() => navigate('/tutor')}
-                className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-[#1769E8] hover:bg-[#0B47A1] transition-colors mt-3 cursor-pointer"
-              >
-                <Users className="w-4 h-4" />
-                Open Tutor Dashboard
-              </button>
+              <div className="space-y-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => navigate('/tutor/add')}
+                  className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-[#1769E8] hover:bg-[#0B47A1] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    Add Tutorial
+                  </span>
+                  {(user.publishedTutorialCount ?? 0) === 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">Start</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/tutor')}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold text-[#0B47A1] bg-[#F1F6FF] border border-[#BFDBFE] hover:bg-[#DCEAFE] transition-colors cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  Open Tutor Dashboard
+                </button>
+              </div>
             )}
 
             <button
@@ -379,6 +394,19 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                     <p className="text-xs text-[#0B47A1] font-medium truncate mt-1">{user.location}</p>
                   )}
                 </div>
+                {user.isApprovedTutor && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/tutor/add')}
+                    aria-label="Add Tutorial"
+                    title="Add Tutorial"
+                    className={`w-11 h-11 rounded-full bg-[#1769E8] text-white hover:bg-[#0B47A1] flex items-center justify-center shrink-0 shadow-[0_6px_16px_rgba(23,105,232,0.28)] cursor-pointer ${
+                      (user.publishedTutorialCount ?? 0) === 0 ? 'ring-4 ring-[#1769E8]/20' : ''
+                    }`}
+                  >
+                    <Plus className="w-5 h-5 stroke-[2.5]" />
+                  </button>
+                )}
               </div>
 
               <div className="hidden lg:block">
@@ -489,14 +517,24 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                 </div>
 
                 {user.isApprovedTutor && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/tutor')}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold text-white bg-[#1769E8] hover:bg-[#0B47A1] transition-colors cursor-pointer"
-                  >
-                    <Users className="w-4 h-4" />
-                    Open Tutor Dashboard
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor/add')}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold text-white bg-[#1769E8] hover:bg-[#0B47A1] transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      {(user.publishedTutorialCount ?? 0) === 0 ? 'Add Your First Tutorial' : 'Add Tutorial'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tutor')}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold text-[#0B47A1] bg-[#F1F6FF] border border-[#BFDBFE] hover:bg-[#DCEAFE] transition-colors cursor-pointer"
+                    >
+                      <Users className="w-4 h-4" />
+                      Open Tutor Dashboard
+                    </button>
+                  </div>
                 )}
 
                 <button

@@ -401,6 +401,13 @@ export function toPublicUser(user: UserEntity): UserPublic {
   const tutorStatus = tutorProfile?.status || latestApp?.status || null;
   const isApprovedTutor = tutorProfile?.status === 'approved' || (!tutorProfile && latestApp?.status === 'approved');
   const hasActiveSubscription = Boolean(getActiveSubscription(user.id));
+  const tutorTutorials = isApprovedTutor
+    ? db.tutorials.filter((t) => t.tutorUserId === user.id && t.status !== 'suspended')
+    : [];
+  const tutorTutorialCount = isApprovedTutor ? tutorTutorials.length : 0;
+  const publishedTutorialCount = isApprovedTutor
+    ? tutorTutorials.filter((t) => t.status === 'published').length
+    : 0;
 
   return {
     id: user.id,
@@ -418,6 +425,8 @@ export function toPublicUser(user: UserEntity): UserPublic {
     isApprovedTutor,
     tutorStatus,
     hasActiveSubscription,
+    tutorTutorialCount,
+    publishedTutorialCount,
   };
 }
 

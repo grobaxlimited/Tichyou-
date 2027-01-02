@@ -126,7 +126,9 @@ function mergeUserPreserveTutorStatus(prev: UserPublic | null, next: UserPublic)
     prev.location === next.location &&
     prev.isApprovedTutor === next.isApprovedTutor &&
     prev.tutorStatus === next.tutorStatus &&
-    prev.hasActiveSubscription === next.hasActiveSubscription
+    prev.hasActiveSubscription === next.hasActiveSubscription &&
+    prev.tutorTutorialCount === next.tutorTutorialCount &&
+    prev.publishedTutorialCount === next.publishedTutorialCount
   ) {
     return prev;
   }

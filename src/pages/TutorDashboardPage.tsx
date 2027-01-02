@@ -797,6 +797,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       });
       switchTab('tutorials');
       await loadAll();
+      void refreshMe();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
         toast('Please subscribe to a plan to start adding tutorials.', 'info');
@@ -821,6 +822,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       });
       toast(target === 'published' ? 'Tutorial published.' : 'Tutorial unpublished.', 'success');
       await loadAll();
+      void refreshMe();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
         toast('Please activate a subscription plan to publish tutorials.', 'info');
@@ -839,6 +841,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       await apiRequest(`/api/tutor/tutorials/${id}`, { method: 'DELETE' });
       toast('Tutorial deleted.', 'info');
       await loadAll();
+      void refreshMe();
     } catch (err: any) {
       toast(err?.message || 'Delete failed.', 'error');
     }

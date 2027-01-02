@@ -37,6 +37,8 @@ export interface UserPublic {
   isApprovedTutor: boolean;
   tutorStatus?: TutorApplicationStatus | null;
   hasActiveSubscription: boolean;
+  tutorTutorialCount?: number;
+  publishedTutorialCount?: number;
 }
 
 export interface TutorProfile {

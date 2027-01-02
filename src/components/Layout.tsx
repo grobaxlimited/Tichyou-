@@ -12,6 +12,7 @@ import {
   Mail,
   Menu,
   Moon,
+  Plus,
   Search,
   Shield,
   Sun,
@@ -121,6 +122,19 @@ export function Header() {
             <PWAInstallButton variant="header" />
             {user ? (
               <>
+                {user.isApprovedTutor && (
+                  <button
+                    type="button"
+                    onClick={() => go('/tutor/add')}
+                    aria-label="Add Tutorial"
+                    title="Add Tutorial"
+                    className={`w-9 h-9 rounded-full bg-[#1769E8] text-white hover:bg-[#0B47A1] flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                      (user.publishedTutorialCount ?? 0) === 0 ? 'ring-2 ring-[#1769E8]/25' : ''
+                    }`}
+                  >
+                    <Plus className="w-5 h-5 stroke-[2.5]" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => go('/notifications')}
@@ -218,18 +232,40 @@ export function Header() {
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
             {user && (
-              <button
-                type="button"
-                onClick={() => go('/profile')}
-                className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] text-left cursor-pointer"
-              >
-                <Avatar name={user.fullName} src={user.avatarUrl} size="md" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#172B4D] truncate">{user.fullName}</p>
-                  <p className="text-xs text-[#5A6B85] truncate">{user.email}</p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#1769E8] shrink-0" />
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => go('/profile')}
+                  className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-[#F1F6FF] border border-[#D8E6FF] text-left cursor-pointer"
+                >
+                  <Avatar name={user.fullName} src={user.avatarUrl} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#172B4D] truncate">{user.fullName}</p>
+                    <p className="text-xs text-[#5A6B85] truncate">{user.email}</p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#1769E8] shrink-0" />
+                </button>
+                {user.isApprovedTutor && (
+                  <button
+                    type="button"
+                    onClick={() => go('/tutor/add')}
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-[#1769E8] text-white hover:bg-[#0B47A1] text-left transition-colors cursor-pointer"
+                  >
+                    <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                    </span>
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block text-sm font-bold">Add Tutorial</span>
+                      <span className="block text-[11px] text-white/85">
+                        {(user.publishedTutorialCount ?? 0) === 0
+                          ? 'Publish so learners can find you'
+                          : 'List another subject or skill'}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-white/80 shrink-0" />
+                  </button>
+                )}
+              </div>
             )}
 
             <nav className="space-y-1" aria-label="Slide menu navigation">
@@ -447,7 +483,17 @@ export function MobileBottomNav() {
           className={tabCls(isTeach)}
           aria-current={isTeach ? 'page' : undefined}
         >
-          {user?.isApprovedTutor ? <LayoutDashboard className="w-5 h-5" /> : <GraduationCap className="w-5 h-5" />}
+          <span className="relative">
+            {user?.isApprovedTutor ? <LayoutDashboard className="w-5 h-5" /> : <GraduationCap className="w-5 h-5" />}
+            {user?.isApprovedTutor && (user.publishedTutorialCount ?? 0) === 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -right-2 w-4 h-4 rounded-full bg-[#1769E8] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#111A2E]"
+              >
+                <Plus className="w-2.5 h-2.5 stroke-[3]" />
+              </span>
+            )}
+          </span>
           <span>{user?.isApprovedTutor ? 'Tutor' : user?.tutorStatus === 'pending' ? 'Status' : 'Teach'}</span>
         </button>
 

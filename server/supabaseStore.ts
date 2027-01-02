@@ -286,6 +286,46 @@ function toSettingsRow(settings: DatabaseSchema['settings']) {
     light_color: settings.lightColor,
     ice_color: settings.iceColor,
     support_email: settings.supportEmail,
+    support_whatsapp: settings.supportWhatsapp || '',
+    support_telegram: settings.supportTelegram || '',
+    support_phone: settings.supportPhone || '',
+    support_hours: settings.supportHours || '',
+    allow_reapply_after_rejection: Boolean(settings.allowReapplyAfterRejection),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function toSettingsBaseRow(settings: DatabaseSchema['settings']) {
+  return {
+    id: 'global',
+    platform_name: settings.platformName,
+    slogan: settings.slogan,
+    primary_color: settings.primaryColor,
+    deep_color: settings.deepColor,
+    light_color: settings.lightColor,
+    ice_color: settings.iceColor,
+    support_email: settings.supportEmail,
+    allow_reapply_after_rejection: Boolean(settings.allowReapplyAfterRejection),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function toContactInfoSettingsRow(settings: DatabaseSchema['settings']) {
+  return {
+    id: 'contact_info',
+    platform_name: settings.platformName || 'Grobaax',
+    slogan: JSON.stringify({
+      supportEmail: settings.supportEmail || '',
+      supportWhatsapp: settings.supportWhatsapp || '',
+      supportTelegram: settings.supportTelegram || '',
+      supportPhone: settings.supportPhone || '',
+      supportHours: settings.supportHours || '',
+    }),
+    primary_color: settings.primaryColor || '#1769E8',
+    deep_color: settings.deepColor || '#0B47A1',
+    light_color: settings.lightColor || '#60A5FA',
+    ice_color: settings.iceColor || '#F5F8FF',
+    support_email: settings.supportEmail || 'support@grobaax.com',
     allow_reapply_after_rejection: Boolean(settings.allowReapplyAfterRejection),
     updated_at: new Date().toISOString(),
   };
@@ -699,6 +739,26 @@ async function upsertBatch(
           return;
         }
       }
+      if (
+        (error.code === 'PGRST204' || /support_(whatsapp|telegram|phone|hours)/i.test(error.message || '')) &&
+        table === 'platform_settings'
+      ) {
+        const stripped = rows.map((r) => {
+          const {
+            support_whatsapp: _w,
+            support_telegram: _t,
+            support_phone: _p,
+            support_hours: _h,
+            ...rest
+          } = r;
+          return rest;
+        });
+        const retry = await client.from(table).upsert(stripped, { onConflict: 'id' });
+        if (!retry.error) {
+          syncedTables.push(table);
+          return;
+        }
+      }
       errors.push({ table, message: error.message });
     } else {
       syncedTables.push(table);
@@ -752,7 +812,13 @@ export async function syncDatabaseToSupabase(
   };
 
   // 1. Reference & configuration tables
-  await upsertBatch(client, 'platform_settings', [toSettingsRow(db.settings)], syncedTables, errors);
+  await upsertBatch(
+    client,
+    'platform_settings',
+    [toSettingsRow(db.settings), toContactInfoSettingsRow(db.settings)],
+    syncedTables,
+    errors
+  );
   await upsertBatch(client, 'categories', db.categories.map(toCategoryRow), syncedTables, errors);
   await upsertBatch(client, 'subjects', (db.subjects || []).map(toSubjectRow), syncedTables, errors);
   await upsertBatch(client, 'exam_types', (db.examTypes || []).map(toExamTypeRow), syncedTables, errors);
@@ -1078,9 +1144,7 @@ function mergeById<T extends { id: string }>(
     } else if (options?.updateIfNewer) {
       const localTs = getRecordTimestamp(existing.item);
       const remoteTs = getRecordTimestamp(remote);
-      const localStatus = (existing.item as { status?: string }).status;
-      const remoteStatus = (remote as { status?: string }).status;
-      if (remoteTs > localTs || (remoteStatus === 'approved' && localStatus !== 'approved')) {
+      if (remoteTs > localTs) {
         localItems[existing.index] = { ...existing.item, ...remote };
         byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
         changed += 1;
@@ -1102,8 +1166,9 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
   let mergedCount = 0;
 
   try {
-    const [profilesRes, appsRes, tutorProfilesRes, tutorialsRes, subsRes, payRes, connsRes, recsRes, examsRes, qsRes, attemptsRes, resultsRes, certsRes, notifsRes, catsRes, subjRes, examTypesRes, plansRes, reportsRes, auditRes] =
+    const [settingsRes, profilesRes, appsRes, tutorProfilesRes, tutorialsRes, subsRes, payRes, connsRes, recsRes, examsRes, qsRes, attemptsRes, resultsRes, certsRes, notifsRes, catsRes, subjRes, examTypesRes, plansRes, reportsRes, auditRes] =
       await Promise.all([
+        adminClient.from('platform_settings').select('*').in('id', ['global', 'contact_info']),
         adminClient.from('profiles').select('*'),
         adminClient.from('tutor_applications').select('*'),
         adminClient.from('tutor_profiles').select('*'),
@@ -1125,6 +1190,10 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
         adminClient.from('reports').select('*'),
         adminClient.from('audit_logs').select('*'),
       ]);
+
+    if (settingsRes.data && settingsRes.data.length > 0) {
+      applySettingsRowsToDb(db, settingsRes.data as Record<string, any>[]);
+    }
 
     if (catsRes.data) {
       mergedCount += mergeById(
@@ -1210,6 +1279,8 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
           let dirty = false;
           if (existing.avatarUrl !== mapped.avatarUrl) { existing.avatarUrl = mapped.avatarUrl; dirty = true; }
           if (mapped.fullName && existing.fullName !== mapped.fullName) { existing.fullName = mapped.fullName; dirty = true; }
+          if (mapped.role && existing.role !== mapped.role) { existing.role = mapped.role; dirty = true; }
+          if (mapped.status && existing.status !== mapped.status) { existing.status = mapped.status; dirty = true; }
           if (existing.phone !== mapped.phone) { existing.phone = mapped.phone; dirty = true; }
           if (existing.state !== mapped.state) { existing.state = mapped.state; dirty = true; }
           if (existing.lga !== mapped.lga) { existing.lga = mapped.lga; dirty = true; }
@@ -2600,4 +2671,311 @@ export async function markAllNotificationsReadInSupabase(userId: string): Promis
     return false;
   }
 }
+
+function applySettingsRowsToDb(db: DatabaseSchema, rows: Record<string, any>[]): void {
+  const globalRow = rows.find((r) => r.id === 'global');
+  const contactRow = rows.find((r) => r.id === 'contact_info');
+
+  if (globalRow) {
+    if (globalRow.platform_name) db.settings.platformName = globalRow.platform_name;
+    if (globalRow.slogan) db.settings.slogan = globalRow.slogan;
+    if (globalRow.primary_color) db.settings.primaryColor = globalRow.primary_color;
+    if (globalRow.deep_color) db.settings.deepColor = globalRow.deep_color;
+    if (globalRow.light_color) db.settings.lightColor = globalRow.light_color;
+    if (globalRow.ice_color) db.settings.iceColor = globalRow.ice_color;
+    if (globalRow.support_email) db.settings.supportEmail = globalRow.support_email;
+    if (globalRow.allow_reapply_after_rejection !== undefined) {
+      db.settings.allowReapplyAfterRejection = Boolean(globalRow.allow_reapply_after_rejection);
+    }
+    if (typeof globalRow.support_whatsapp === 'string') db.settings.supportWhatsapp = globalRow.support_whatsapp;
+    if (typeof globalRow.support_telegram === 'string') db.settings.supportTelegram = globalRow.support_telegram;
+    if (typeof globalRow.support_phone === 'string') db.settings.supportPhone = globalRow.support_phone;
+    if (typeof globalRow.support_hours === 'string') db.settings.supportHours = globalRow.support_hours;
+  }
+
+  if (contactRow && typeof contactRow.slogan === 'string') {
+    try {
+      const parsed = JSON.parse(contactRow.slogan) as Record<string, unknown>;
+      if (typeof parsed.supportEmail === 'string' && parsed.supportEmail.trim()) {
+        db.settings.supportEmail = parsed.supportEmail.trim();
+      }
+      if (typeof parsed.supportWhatsapp === 'string') db.settings.supportWhatsapp = parsed.supportWhatsapp;
+      if (typeof parsed.supportTelegram === 'string') db.settings.supportTelegram = parsed.supportTelegram;
+      if (typeof parsed.supportPhone === 'string') db.settings.supportPhone = parsed.supportPhone;
+      if (typeof parsed.supportHours === 'string') db.settings.supportHours = parsed.supportHours;
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+}
+
+/**
+ * Fetches live platform & contact settings from Supabase PostgreSQL so Admin changes
+ * reflect immediately on the Contact page and /api/meta across all instances.
+ */
+export async function refreshPlatformSettingsFromSupabase(db: DatabaseSchema): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+  try {
+    const { data, error } = await adminClient
+      .from('platform_settings')
+      .select('*')
+      .in('id', ['global', 'contact_info']);
+    if (error || !data || data.length === 0) return false;
+    applySettingsRowsToDb(db, data as Record<string, any>[]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persists platform settings & Contact page details immediately to Supabase PostgreSQL.
+ * Works both before and after optional contact columns are migrated via a contact_info row.
+ */
+export async function upsertSettingsToSupabase(
+  settings: DatabaseSchema['settings'],
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    const fullRow = toSettingsRow(settings);
+    let { error } = await client.from('platform_settings').upsert(fullRow, { onConflict: 'id' });
+    if (error && (error.code === 'PGRST204' || /support_(whatsapp|telegram|phone|hours)/i.test(error.message || ''))) {
+      const baseRetry = await client.from('platform_settings').upsert(toSettingsBaseRow(settings), { onConflict: 'id' });
+      error = baseRetry.error;
+    }
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const { error: contactErr } = await client
+      .from('platform_settings')
+      .upsert(toContactInfoSettingsRow(settings), { onConflict: 'id' });
+    if (contactErr) {
+      return { ok: false, error: contactErr.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save settings to database.' };
+  }
+}
+
+/**
+ * Immediately persists a tutor application decision (approved/rejected/suspended) to Supabase.
+ */
+export async function upsertTutorApplicationToSupabase(
+  application: TutorApplication,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(application.userId)) return { ok: true, skipped: true };
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('tutor_applications')
+      .upsert(toTutorApplicationRow(application), { onConflict: 'id' });
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save application to database.' };
+  }
+}
+
+/**
+ * Immediately persists a subscription status/expiry update to Supabase PostgreSQL.
+ */
+export async function upsertSubscriptionToSupabase(
+  sub: SubscriptionRecord,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(sub.tutorUserId)) return { ok: true, skipped: true };
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    let { error } = await client
+      .from('subscriptions')
+      .upsert(toSubscriptionRow(sub), { onConflict: 'id' });
+    if (error && (error.code === 'PGRST204' || /max_tutorials/i.test(error.message || ''))) {
+      const { max_tutorials: _ignored, ...rest } = toSubscriptionRow(sub);
+      const retry = await client.from('subscriptions').upsert(rest, { onConflict: 'id' });
+      error = retry.error;
+    }
+    if (!error) return { ok: true };
+    return { ok: false, error: error.message };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to save subscription to database.' };
+  }
+}
+
+/**
+ * Immediately inserts a newly created notification to Supabase PostgreSQL.
+ */
+export async function insertNotificationToSupabase(
+  notification: NotificationItem,
+  accessToken?: string
+): Promise<{ ok: boolean; skipped?: boolean }> {
+  if (!isUuid(notification.userId)) return { ok: true, skipped: true };
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    const { error } = await client
+      .from('notifications')
+      .upsert(toNotificationRow(notification), { onConflict: 'id', ignoreDuplicates: true });
+    return { ok: !error };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Refreshes core admin collections directly from Supabase PostgreSQL so admin lists
+ * always show authoritative live statuses (approved, suspended, reactivated, expired).
+ */
+export async function refreshAdminCoreDataFromSupabase(db: DatabaseSchema): Promise<boolean> {
+  const adminClient = getServerAdminSupabaseClient();
+  if (!adminClient) return false;
+
+  try {
+    const [profilesRes, appsRes, tutorProfilesRes, subsRes] = await Promise.all([
+      adminClient.from('profiles').select('*'),
+      adminClient.from('tutor_applications').select('*'),
+      adminClient.from('tutor_profiles').select('*'),
+      adminClient.from('subscriptions').select('*'),
+    ]);
+
+    if (!profilesRes.error && profilesRes.data) {
+      const localById = new Map(db.users.map((u) => [u.id, u]));
+      for (const u of profilesRes.data) {
+        const existing = localById.get(u.id);
+        if (!existing) {
+          db.users.push({
+            id: u.id,
+            fullName: u.full_name,
+            email: u.email,
+            passwordHash: 'supabase-auth',
+            role: u.role,
+            status: u.status,
+            avatarUrl: u.avatar_url || undefined,
+            phone: u.phone || undefined,
+            state: u.state || undefined,
+            lga: u.lga || undefined,
+            city: u.city || undefined,
+            location: u.location || undefined,
+            createdAt: u.created_at,
+          });
+        } else {
+          if (u.role) existing.role = u.role;
+          if (u.status) existing.status = u.status;
+          if (u.full_name) existing.fullName = u.full_name;
+          existing.avatarUrl = u.avatar_url || undefined;
+          existing.phone = u.phone || undefined;
+          existing.state = u.state || undefined;
+          existing.lga = u.lga || undefined;
+          existing.city = u.city || undefined;
+          existing.location = u.location || undefined;
+        }
+      }
+    }
+
+    if (!appsRes.error && appsRes.data) {
+      mergeById(
+        db.tutorApplications,
+        appsRes.data.map((a) => ({
+          id: a.id,
+          userId: a.user_id,
+          fullName: a.full_name,
+          avatarUrl: a.avatar_url || undefined,
+          phone: a.phone,
+          whatsappNumber: a.whatsapp_number,
+          state: a.state || undefined,
+          lga: a.lga || undefined,
+          city: a.city || undefined,
+          location: a.location || [a.city, a.lga, a.state].filter(Boolean).join(', '),
+          educationLevel: a.education_level || undefined,
+          examTypes: a.exam_types || [],
+          academicStatus: a.academic_status || undefined,
+          portfolioUrl: a.portfolio_url || undefined,
+          bio: a.bio,
+          experience: a.experience || '',
+          expertise: a.subjects || [],
+          teachingMode: a.teaching_mode,
+          status: a.status,
+          adminNote: a.admin_note || undefined,
+          submittedAt: a.submitted_at,
+          reviewedAt: a.reviewed_at || undefined,
+          reviewedBy: a.reviewed_by || undefined,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (!tutorProfilesRes.error && tutorProfilesRes.data) {
+      mergeById(
+        db.tutorProfiles,
+        tutorProfilesRes.data.map((p) => ({
+          id: p.id,
+          userId: p.user_id,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url || undefined,
+          phone: p.phone,
+          whatsappNumber: p.whatsapp_number,
+          state: p.state || undefined,
+          lga: p.lga || undefined,
+          city: p.city || undefined,
+          location: p.location || [p.city, p.lga, p.state].filter(Boolean).join(', '),
+          educationLevels: p.education_levels || [],
+          examTypes: p.exam_types || [],
+          expertise: p.expertise || [],
+          academicStatus: p.academic_status || undefined,
+          portfolioUrl: p.portfolio_url || undefined,
+          bio: p.bio,
+          experience: p.experience || '',
+          teachingMode: p.teaching_mode,
+          status: p.status,
+          organizationName: p.organization_name || undefined,
+          logoUrl: p.logo_url || undefined,
+          signatureUrl: p.signature_url || undefined,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    if (!subsRes.error && subsRes.data) {
+      mergeById(
+        db.subscriptions,
+        subsRes.data.map((s) => ({
+          id: s.id,
+          tutorUserId: s.tutor_user_id,
+          tutorProfileId: s.tutor_profile_id,
+          planId: s.plan_id,
+          planName: s.plan_name || '',
+          billingCycle: s.billing_cycle || undefined,
+          priceNgn: Number(s.price_ngn) || 0,
+          maxTutorials: Number(s.max_tutorials) || (s.plan_id === 'plan_pro' ? 10 : s.plan_id === 'plan_free' ? 3 : 5),
+          status: s.status,
+          startedAt: s.started_at,
+          expiresAt: s.expires_at,
+          lastPaymentRef: s.last_payment_ref || undefined,
+          source: s.source,
+          remindersSent: s.reminders_sent || [],
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        })),
+        { updateIfNewer: true }
+      );
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 

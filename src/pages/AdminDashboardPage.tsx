@@ -97,6 +97,7 @@ export function AdminDashboardPage() {
     isRecommended: false,
   });
   const [savingPlan, setSavingPlan] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const [manualSubTutor, setManualSubTutor] = useState<{ userId: string; name: string } | null>(null);
   const [manualSubPlanId, setManualSubPlanId] = useState('');
@@ -185,6 +186,9 @@ export function AdminDashboardPage() {
         method: 'POST',
         body: JSON.stringify({ decision }),
       });
+      setApplications((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status: decision } : a))
+      );
       toast(`Application marked as ${decision}.`, 'success');
       await loadAdmin();
     } catch (err: any) {
@@ -198,6 +202,9 @@ export function AdminDashboardPage() {
         method: 'POST',
         body: JSON.stringify({ status: nextStatus }),
       });
+      setTutors((prev) =>
+        prev.map((t) => (t.id === profileId ? { ...t, status: nextStatus } : t))
+      );
       toast(`Tutor ${nextStatus === 'suspended' ? 'suspended' : 'reactivated'}.`, 'success');
       await loadAdmin();
     } catch (err: any) {
@@ -224,6 +231,9 @@ export function AdminDashboardPage() {
         method: 'POST',
         body: JSON.stringify({ status }),
       });
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === targetId ? { ...u, status } : u))
+      );
       toast(`User account ${status}.`, 'success');
       await loadAdmin();
     } catch (err: any) {
@@ -358,16 +368,21 @@ export function AdminDashboardPage() {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settingsForm) return;
+    setSavingSettings(true);
     try {
-      await apiRequest('/api/admin/settings', {
+      const res = await apiRequest<{ settings: PlatformSettings }>('/api/admin/settings', {
         method: 'PUT',
         body: JSON.stringify(settingsForm),
       });
-      toast('Platform settings saved.', 'success');
-      await refreshMeta();
-      await loadAdmin();
+      if (res?.settings) {
+        setSettingsForm(res.settings);
+      }
+      toast('Platform & contact settings saved.', 'success');
+      await Promise.all([refreshMeta(), loadAdmin()]);
     } catch (err: any) {
       toast(err?.message || 'Save failed.', 'error');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -558,7 +573,7 @@ export function AdminDashboardPage() {
                         </td>
                         <td className="px-4 py-3">
                           <StatusText
-                            label={t.hasActiveSubscription ? 'Active' : 'Inactive'}
+                            label={t.hasActiveSubscription ? 'Paid Active' : 'Free Plan'}
                             tone={t.hasActiveSubscription ? 'blue' : 'slate'}
                           />
                         </td>
@@ -739,17 +754,34 @@ export function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E2E8F0]">
-                      {subscriptions.slice(0, 20).map((s) => (
-                        <tr key={s.id}>
-                          <td className="px-4 py-3 font-semibold text-[#172B4D]">{s.tutorName}</td>
-                          <td className="px-4 py-3 text-xs">{s.planName} ({formatNaira(s.priceNgn)})</td>
-                          <td className="px-4 py-3 text-xs">{formatDate(s.expiresAt)}</td>
-                          <td className="px-4 py-3 text-xs font-mono text-[#64748B]">{s.source}</td>
-                          <td className="px-4 py-3">
-                            <StatusText label={s.status} tone={s.status === 'active' ? 'blue' : 'amber'} />
-                          </td>
-                        </tr>
-                      ))}
+                      {subscriptions.slice(0, 30).map((s) => {
+                        const expiresMs = new Date(s.expiresAt).getTime();
+                        const msLeft = expiresMs - Date.now();
+                        const isFreeRecord = s.planId === 'plan_free' || Number(s.priceNgn) <= 0;
+                        const isCurrentlyActive = s.status === 'active' && !isFreeRecord && msLeft > 0;
+                        const daysLeft = isCurrentlyActive ? Math.max(1, Math.ceil(msLeft / 86400000)) : 0;
+                        const statusLabel = isCurrentlyActive
+                          ? `Active · ${daysLeft}d left`
+                          : s.status === 'expired' || (s.status === 'active' && msLeft <= 0)
+                            ? 'Expired (Free Plan)'
+                            : isFreeRecord
+                              ? 'Free Plan'
+                              : s.status;
+                        return (
+                          <tr key={s.id}>
+                            <td className="px-4 py-3 font-semibold text-[#172B4D]">{s.tutorName}</td>
+                            <td className="px-4 py-3 text-xs">{s.planName} ({formatNaira(s.priceNgn)})</td>
+                            <td className="px-4 py-3 text-xs tabular-nums">{formatDate(s.expiresAt)}</td>
+                            <td className="px-4 py-3 text-xs font-mono text-[#64748B]">{s.source}</td>
+                            <td className="px-4 py-3">
+                              <StatusText
+                                label={statusLabel}
+                                tone={isCurrentlyActive ? 'blue' : s.status === 'cancelled' ? 'slate' : 'amber'}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -947,7 +979,12 @@ export function AdminDashboardPage() {
             <div className="space-y-6">
               <h1 className="text-2xl font-extrabold text-[#172B4D]">Platform Settings & Audit Logs</h1>
 
-              <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 max-w-2xl">
+              <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-5 max-w-2xl">
+                <div>
+                  <h2 className="text-base font-bold text-[#172B4D]">General Platform Settings</h2>
+                  <p className="text-xs text-[#64748B] mt-0.5">Changes saved here are stored in the database and update across the app immediately.</p>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-semibold text-[#172B4D] mb-1">Platform Name</label>
@@ -958,22 +995,72 @@ export function AdminDashboardPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Support Email</label>
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Brand Slogan</label>
                     <input
-                      value={settingsForm.supportEmail}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, supportEmail: e.target.value })}
+                      value={settingsForm.slogan}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
                       className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-semibold text-[#172B4D] mb-1">Brand Slogan</label>
-                  <input
-                    value={settingsForm.slogan}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
-                    className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                  />
+
+                <div className="pt-4 border-t border-[#E2E8F0] space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-[#172B4D]">Contact Us Page Channels</h2>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      Anything you enter here reflects live on the public <strong>Contact</strong> page. Leave a field blank to mark it unavailable.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Support Email</label>
+                      <input
+                        type="email"
+                        placeholder="support@grobaax.com"
+                        value={settingsForm.supportEmail || ''}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, supportEmail: e.target.value })}
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">WhatsApp Number or Link</label>
+                      <input
+                        placeholder="+2348012345678 or https://wa.me/..."
+                        value={settingsForm.supportWhatsapp || ''}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, supportWhatsapp: e.target.value })}
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Telegram Username or Link</label>
+                      <input
+                        placeholder="@grobaax or https://t.me/..."
+                        value={settingsForm.supportTelegram || ''}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, supportTelegram: e.target.value })}
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-[#172B4D] mb-1">Phone Call Number</label>
+                      <input
+                        placeholder="+2348012345678"
+                        value={settingsForm.supportPhone || ''}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, supportPhone: e.target.value })}
+                        className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#172B4D] mb-1">Support Hours (optional)</label>
+                    <input
+                      placeholder="e.g. Mon – Sat, 8:00 AM – 6:00 PM"
+                      value={settingsForm.supportHours || ''}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, supportHours: e.target.value })}
+                      className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
+                    />
+                  </div>
                 </div>
+
                 <label className="inline-flex items-center gap-2 text-sm text-[#334155]">
                   <input
                     type="checkbox"
@@ -985,8 +1072,12 @@ export function AdminDashboardPage() {
                 <p className="text-xs text-[#64748B]">
                   Payment Gateway Status: <strong>{settingsForm.paystackConfigured ? 'Paystack Live/Test Key Configured' : 'Sandbox Mode (add PAYSTACK_SECRET_KEY in Secrets to enable live Paystack)'}</strong>
                 </p>
-                <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold cursor-pointer">
-                  Save Settings
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-6 py-2.5 rounded-xl bg-[#1769E8] text-white text-sm font-semibold hover:bg-[#0B47A1] disabled:opacity-60 cursor-pointer"
+                >
+                  {savingSettings ? 'Saving...' : 'Save Settings'}
                 </button>
               </form>
 
@@ -1195,7 +1286,7 @@ export function AdminDashboardPage() {
             <select value={manualSubPlanId} onChange={(e) => setManualSubPlanId(e.target.value)} className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-sm">
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} — {formatNaira(p.priceNgn)} ({p.durationDays} days · up to {p.maxTutorials || 5} tutorials){p.isActive ? '' : ' [Hidden]'}
+                  {p.name} — {p.id === 'plan_free' || Number(p.priceNgn) <= 0 ? 'Free (Default Tier)' : formatNaira(p.priceNgn)} ({p.durationDays} days · up to {p.maxTutorials || 5} tutorials){p.isActive ? '' : ' [Hidden]'}
                 </option>
               ))}
             </select>

@@ -126,6 +126,16 @@ export function getRouteSeo(path: string, params: URLSearchParams): SeoMetadata 
     };
   }
 
+  if (path === '/contact') {
+    return {
+      title: 'Contact Grobaax – Support & Enquiries',
+      description:
+        'Contact the Grobaax team via Email, WhatsApp, Telegram, or Phone for help finding tutors, tutor approval, subscriptions, and certificates.',
+      canonicalPath: '/contact',
+      ogType: 'website',
+    };
+  }
+
   if (path === '/search') {
     const exam = (params.get('exam') || '').trim();
     const level = (params.get('level') || '').trim();

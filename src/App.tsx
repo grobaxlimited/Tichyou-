@@ -15,6 +15,7 @@ import { TutorDashboardPage, type TutorTab } from './pages/TutorDashboardPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AboutPage } from './pages/AboutPage';
+import { ContactPage } from './pages/ContactPage';
 import { applySeoMetadata, getRouteSeo } from './lib/seo';
 import { OfflineIndicator, PWAInstallPopup } from './components/pwa/PWAInstallUI';
 
@@ -32,6 +33,8 @@ function RouterView() {
   if (path === '/') return <HomePage />;
 
   if (path === '/about') return <AboutPage />;
+
+  if (path === '/contact') return <ContactPage />;
 
   if (path === '/search') {
     return (

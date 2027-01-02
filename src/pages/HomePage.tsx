@@ -6,6 +6,8 @@ import {
   Briefcase,
   Calculator,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   FlaskConical,
   Globe,
@@ -56,7 +58,7 @@ function getSkillIcon(name: string) {
   }
 }
 
-const HOME_TUTOR_PREVIEW_LIMIT = 3;
+const HOME_TUTOR_PREVIEW_LIMIT = 12;
 
 export function HomePage() {
   const { navigate, user, authLoading } = useApp();
@@ -67,6 +69,14 @@ export function HomePage() {
   const [totalMatching, setTotalMatching] = useState(0);
   const [loadingNearby, setLoadingNearby] = useState(true);
   const userPickedLocationRef = useRef(false);
+  const tutorCarouselRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollTutorCarousel = (direction: 'left' | 'right') => {
+    const el = tutorCarouselRef.current;
+    if (!el) return;
+    const distance = Math.max(280, Math.round(el.clientWidth * 0.8));
+    el.scrollBy({ left: direction === 'right' ? distance : -distance, behavior: 'smooth' });
+  };
 
   const states = getStateNames();
   const lgas = selectedState ? getLgasForState(selectedState) : [];
@@ -504,9 +514,12 @@ export function HomePage() {
           </div>
 
           {loadingNearby ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="flex gap-4 overflow-hidden pb-2">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-56 bg-white rounded-2xl border border-[#DCE6F5] animate-pulse" />
+                <div
+                  key={i}
+                  className="w-[86%] sm:w-[320px] lg:w-[340px] shrink-0 h-56 bg-white rounded-2xl border border-[#DCE6F5] animate-pulse"
+                />
               ))}
             </div>
           ) : nearbyTutors.length === 0 ? (
@@ -530,23 +543,57 @@ export function HomePage() {
               )}
             </div>
           ) : (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-medium text-[#64748B]">
+                  Swipe or scroll left and right to browse tutors
+                </p>
+                <div className="hidden sm:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => scrollTutorCarousel('left')}
+                    aria-label="Scroll tutors left"
+                    className="w-9 h-9 rounded-full bg-white border border-[#DCE6F5] text-[#172B4D] hover:border-[#1769E8] hover:text-[#1769E8] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollTutorCarousel('right')}
+                    aria-label="Scroll tutors right"
+                    className="w-9 h-9 rounded-full bg-white border border-[#DCE6F5] text-[#172B4D] hover:border-[#1769E8] hover:text-[#1769E8] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={tutorCarouselRef}
+                className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 scroll-smooth no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0"
+              >
                 {nearbyTutors.map((tut) => (
-                  <TutorCard
+                  <div
                     key={tut.id}
-                    item={tut}
-                    onViewTutor={(pid) =>
-                      pid === 'locked' || tut.isLockedPreview
-                        ? navigate(`/tutorials/${tut.id}`)
-                        : navigate(`/tutors/${pid}`)
-                    }
-                    onViewTutorial={(tid) => navigate(`/tutorials/${tid}`)}
-                  />
+                    className="w-[86%] sm:w-[320px] lg:w-[340px] shrink-0 snap-start flex flex-col"
+                  >
+                    <div className="h-full">
+                      <TutorCard
+                        item={tut}
+                        onViewTutor={(pid) =>
+                          pid === 'locked' || tut.isLockedPreview
+                            ? navigate(`/tutorials/${tut.id}`)
+                            : navigate(`/tutors/${pid}`)
+                        }
+                        onViewTutorial={(tid) => navigate(`/tutorials/${tid}`)}
+                      />
+                    </div>
+                  </div>
                 ))}
               </div>
-              {totalMatching > nearbyTutors.length && (
-                <div className="text-center">
+
+              {totalMatching > 0 && (
+                <div className="text-center pt-1">
                   <button
                     type="button"
                     onClick={handleViewAllDiscovery}

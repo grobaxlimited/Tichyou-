@@ -209,6 +209,10 @@ function createSeedDatabase(): DatabaseSchema {
       lightColor: '#60A5FA',
       iceColor: '#F5F8FF',
       supportEmail: 'support@grobaax.com',
+      supportWhatsapp: '',
+      supportTelegram: '',
+      supportPhone: '',
+      supportHours: '',
       allowReapplyAfterRejection: true,
     },
   };
@@ -422,15 +426,27 @@ export function toPublicUser(user: UserEntity): UserPublic {
  * Deactivates published tutorials on expiry (without deleting them)
  * and sends threshold reminders (7d, 3d, 1d before expiry).
  */
-export function runSubscriptionLifecycleSweep(): { expiredCount: number; remindersSentCount: number } {
+export function runSubscriptionLifecycleSweep(): {
+  expiredCount: number;
+  remindersSentCount: number;
+  expiredSubscriptions: SubscriptionRecord[];
+} {
   const db = getDb();
   const now = Date.now();
   let expiredCount = 0;
   let remindersSentCount = 0;
+  const expiredSubscriptions: SubscriptionRecord[] = [];
   let dirty = false;
 
   for (const sub of db.subscriptions) {
     if (sub.status !== 'active') continue;
+    if (sub.planId === 'plan_free' || Number(sub.priceNgn) <= 0) {
+      sub.status = 'expired';
+      sub.updatedAt = new Date().toISOString();
+      expiredSubscriptions.push(sub);
+      dirty = true;
+      continue;
+    }
     const expiryMs = new Date(sub.expiresAt).getTime();
     const diffDays = (expiryMs - now) / (1000 * 60 * 60 * 24);
 
@@ -438,14 +454,15 @@ export function runSubscriptionLifecycleSweep(): { expiredCount: number; reminde
       sub.status = 'expired';
       sub.updatedAt = new Date().toISOString();
       expiredCount += 1;
+      expiredSubscriptions.push(sub);
       dirty = true;
 
-      // Notify tutor that listings moved to Free preview mode (no identity, WhatsApp, or bookings)
+      // Notify tutor that their account automatically moved to the Free plan
       addNotification(
         sub.tutorUserId,
         'subscription_expired',
-        'Your paid plan has ended',
-        `Your ${sub.planName} subscription has ended. Your tutorials now appear in limited Free preview mode (your identity, WhatsApp, and booking links are hidden) until you renew Starter or Pro.`,
+        'Your plan has expired — moved to Free plan',
+        `Your ${sub.planName} subscription has ended and your account is now on the Free plan. Your tutorials appear in limited Free preview mode (identity, WhatsApp, and booking are disabled) until you upgrade to Starter or Pro.`,
         '/tutor/subscription'
       );
       continue;
@@ -474,7 +491,7 @@ export function runSubscriptionLifecycleSweep(): { expiredCount: number; reminde
   if (dirty) {
     saveDb();
   }
-  return { expiredCount, remindersSentCount };
+  return { expiredCount, remindersSentCount, expiredSubscriptions };
 }
 
 export function buildTutorialCardView(tut: Tutorial): TutorialCardView | null {

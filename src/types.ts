@@ -370,6 +370,10 @@ export interface PlatformSettings {
   lightColor: string;
   iceColor: string;
   supportEmail: string;
+  supportWhatsapp?: string;
+  supportTelegram?: string;
+  supportPhone?: string;
+  supportHours?: string;
   allowReapplyAfterRejection: boolean;
   paystackConfigured: boolean;
   paystackPublicKeyHint?: string;

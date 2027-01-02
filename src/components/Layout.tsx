@@ -9,6 +9,7 @@ import {
   Info,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Moon,
   Search,
@@ -104,6 +105,9 @@ export function Header() {
             ) : null}
             <button type="button" onClick={() => go('/about')} className={navLinkCls(cleanPath.startsWith('/about'))}>
               About
+            </button>
+            <button type="button" onClick={() => go('/contact')} className={navLinkCls(cleanPath.startsWith('/contact'))}>
+              Contact
             </button>
             {user?.role === 'admin' && (
               <button type="button" onClick={() => go('/admin')} className={navLinkCls(cleanPath.startsWith('/admin'))}>
@@ -313,6 +317,14 @@ export function Header() {
                 <span className="inline-flex items-center gap-3">
                   <Info className="w-4 h-4 text-[#1769E8]" />
                   About Grobaax
+                </span>
+                <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+              </button>
+
+              <button type="button" onClick={() => go('/contact')} className={drawerItemCls(cleanPath.startsWith('/contact'))}>
+                <span className="inline-flex items-center gap-3">
+                  <Mail className="w-4 h-4 text-[#1769E8]" />
+                  Contact Us
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
               </button>

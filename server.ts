@@ -39,9 +39,12 @@ import {
   checkSupabaseSchemaReady,
   deleteSupabaseRow,
   hydrateFromSupabaseIfAvailable,
+  insertNotificationToSupabase,
   markAllNotificationsReadInSupabase,
   markNotificationReadInSupabase,
+  refreshAdminCoreDataFromSupabase,
   refreshPaymentByReferenceFromSupabase,
+  refreshPlatformSettingsFromSupabase,
   refreshPublicCertificatesFromSupabase,
   refreshSubscriptionPlansFromSupabase,
   refreshTutorBootstrapDataFromSupabase,
@@ -53,8 +56,11 @@ import {
   upsertCategoryToSupabase,
   upsertPaymentToSupabase,
   upsertProfileToSupabase,
+  upsertSettingsToSupabase,
   upsertSubscriptionPlanToSupabase,
+  upsertSubscriptionToSupabase,
   upsertTutorialToSupabase,
+  upsertTutorApplicationToSupabase,
   upsertTutorProfileToSupabase,
 } from './server/supabaseStore';
 import {
@@ -649,7 +655,10 @@ app.get('/api/payments/status', (_req, res) => {
 app.get('/api/meta', async (_req, res) => {
   const db = getDb();
   res.setHeader('Cache-Control', 'no-store');
-  await refreshSubscriptionPlansFromSupabase(db);
+  await Promise.all([
+    refreshSubscriptionPlansFromSupabase(db),
+    refreshPlatformSettingsFromSupabase(db),
+  ]);
   const paystack = getPaystackStatus();
   res.json({
     settings: {
@@ -1872,7 +1881,10 @@ app.get('/api/tutor/bootstrap', requireAuth, async (req: AuthedRequest, res: Res
   const db = getDb();
   const user = req.user!;
   await refreshTutorBootstrapDataFromSupabase(db, user.id);
-  runSubscriptionLifecycleSweep();
+  const sweep = runSubscriptionLifecycleSweep();
+  if (sweep.expiredSubscriptions.length > 0) {
+    await Promise.all(sweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+  }
 
   const profile = db.tutorProfiles.find((p) => p.userId === user.id) || null;
   const activeSub = getActiveSubscription(user.id);
@@ -3203,9 +3215,14 @@ app.post('/api/tutor/certificates/award', requireAuth, (req: AuthedRequest, res:
 });
 
 // ---------- ADMIN ROUTES (RBAC PROTECTED) ----------
-app.get('/api/admin/overview', requireAdmin, (_req, res) => {
-  runSubscriptionLifecycleSweep();
+app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
+  const sweep = runSubscriptionLifecycleSweep();
+  if (sweep.expiredSubscriptions.length > 0) {
+    await Promise.all(sweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+  }
   const verifiedRevenue = db.payments
     .filter((p) => p.status === 'verified')
     .reduce((sum, p) => sum + p.amountNgn, 0);
@@ -3218,7 +3235,7 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalUsers: db.users.length,
       approvedTutors: db.tutorProfiles.filter((p) => p.status === 'approved').length,
       pendingApplications: db.tutorApplications.filter((a) => a.status === 'pending').length,
-      activeSubscriptions: db.subscriptions.filter((s) => s.status === 'active').length,
+      activeSubscriptions: db.subscriptions.filter((s) => s.status === 'active' && s.planId !== 'plan_free' && new Date(s.expiresAt).getTime() > Date.now()).length,
       expiredSubscriptions: db.subscriptions.filter((s) => s.status === 'expired').length,
       publishedTutorials: db.tutorials.filter((t) => t.status === 'published').length,
       disabledTutorials: db.tutorials.filter((t) => t.status === 'inactive_expired' || t.status === 'suspended' || t.status === 'unpublished').length,
@@ -3232,13 +3249,20 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
   });
 });
 
-app.get('/api/admin/tutor-applications', requireAdmin, (_req, res) => {
+app.get('/api/admin/tutor-applications', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  res.json({ applications: db.tutorApplications });
+  await refreshAdminCoreDataFromSupabase(db);
+  const applications = [...db.tutorApplications].sort(
+    (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+  );
+  res.json({ applications });
 });
 
-app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/tutor-applications/:id/review', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const application = db.tutorApplications.find((a) => a.id === req.params.id);
   if (!application) {
     res.status(404).json({ error: 'Application not found.' });
@@ -3251,6 +3275,7 @@ app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedR
     return;
   }
 
+  const prevApp = { ...application };
   const nowIso = new Date().toISOString();
   application.status = decision as TutorApplication['status'];
   application.adminNote = adminNote;
@@ -3258,7 +3283,10 @@ app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedR
   application.reviewedBy = req.user!.id;
 
   const applicant = db.users.find((u) => u.id === application.userId);
+  const prevApplicantRole = applicant?.role;
   let profile = db.tutorProfiles.find((p) => p.userId === application.userId);
+  const prevProfile = profile ? { ...profile } : null;
+  let createdNewProfile = false;
 
   if (decision === 'approved') {
     if (!profile) {
@@ -3287,6 +3315,7 @@ app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedR
         updatedAt: nowIso,
       };
       db.tutorProfiles.unshift(profile);
+      createdNewProfile = true;
     } else {
       profile.status = 'approved';
       profile.state = application.state || profile.state;
@@ -3304,28 +3333,67 @@ app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedR
     if (applicant && applicant.role === 'learner') {
       applicant.role = 'tutor';
     }
-    addNotification(
-      application.userId,
-      'application_approved',
-      'Your tutor profile is approved!',
-      'Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and subscribe whenever you are ready to publish tutorials.',
-      '/tutor'
-    );
   } else if (decision === 'rejected') {
     if (profile) {
       profile.status = 'rejected';
       profile.updatedAt = nowIso;
     }
-    addNotification(
+  } else if (decision === 'suspended' && profile) {
+    profile.status = 'suspended';
+    profile.updatedAt = nowIso;
+  }
+
+  // Persist directly to Supabase BEFORE responding so approvals survive refreshes & Vercel instances
+  const appSave = await upsertTutorApplicationToSupabase(application, req.supabaseAccessToken);
+  if (!appSave.ok) {
+    Object.assign(application, prevApp);
+    if (applicant && prevApplicantRole) applicant.role = prevApplicantRole;
+    if (createdNewProfile && profile) {
+      db.tutorProfiles = db.tutorProfiles.filter((p) => p.id !== profile!.id);
+    } else if (profile && prevProfile) {
+      Object.assign(profile, prevProfile);
+    }
+    res.status(500).json({ error: `Could not save application decision: ${appSave.error || 'Database error.'}` });
+    return;
+  }
+
+  if (profile) {
+    const profSave = await upsertTutorProfileToSupabase(profile, req.supabaseAccessToken);
+    if (!profSave.ok) {
+      Object.assign(application, prevApp);
+      if (applicant && prevApplicantRole) applicant.role = prevApplicantRole;
+      if (createdNewProfile) {
+        db.tutorProfiles = db.tutorProfiles.filter((p) => p.id !== profile!.id);
+      } else if (prevProfile) {
+        Object.assign(profile, prevProfile);
+      }
+      res.status(500).json({ error: `Could not save tutor profile status: ${profSave.error || 'Database error.'}` });
+      return;
+    }
+  }
+
+  if (applicant && applicant.role !== prevApplicantRole) {
+    await upsertProfileToSupabase(applicant, req.supabaseAccessToken);
+  }
+
+  if (decision === 'approved') {
+    const notif = addNotification(
+      application.userId,
+      'application_approved',
+      'Your tutor profile is approved!',
+      'Welcome to the Grobaax tutor community. Open your Tutor Dashboard to set up your profile and add tutorials.',
+      '/tutor'
+    );
+    await insertNotificationToSupabase(notif, req.supabaseAccessToken);
+  } else if (decision === 'rejected') {
+    const notif = addNotification(
       application.userId,
       'application_rejected',
       'Update on your tutor application',
       `Your tutor application was not approved.${adminNote ? ` Note: ${adminNote}` : ''}`,
       '/profile'
     );
-  } else if (decision === 'suspended' && profile) {
-    profile.status = 'suspended';
-    profile.updatedAt = nowIso;
+    await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   }
 
   addAuditLog(
@@ -3339,8 +3407,10 @@ app.post('/api/admin/tutor-applications/:id/review', requireAdmin, (req: AuthedR
   res.json({ application, profile: profile || null });
 });
 
-app.get('/api/admin/tutors', requireAdmin, (_req, res) => {
+app.get('/api/admin/tutors', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const list = db.tutorProfiles.map((p) => ({
     ...p,
     hasActiveSubscription: Boolean(getActiveSubscription(p.userId)),
@@ -3350,34 +3420,59 @@ app.get('/api/admin/tutors', requireAdmin, (_req, res) => {
   res.json({ tutors: list });
 });
 
-app.post('/api/admin/tutors/:profileId/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/tutors/:profileId/status', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const profile = db.tutorProfiles.find((p) => p.id === req.params.profileId);
   if (!profile) {
     res.status(404).json({ error: 'Tutor profile not found.' });
     return;
   }
+  const prevStatus = profile.status;
+  const prevUpdatedAt = profile.updatedAt;
   const newStatus = req.body?.status === 'approved' ? 'approved' : 'suspended';
   profile.status = newStatus;
   profile.updatedAt = new Date().toISOString();
 
+  const saved = await upsertTutorProfileToSupabase(profile, req.supabaseAccessToken);
+  if (!saved.ok) {
+    profile.status = prevStatus;
+    profile.updatedAt = prevUpdatedAt;
+    res.status(500).json({ error: `Could not update tutor status: ${saved.error || 'Database error.'}` });
+    return;
+  }
+
+  // Keep latest matching tutor application status aligned when reactivating/suspending
+  const latestApp = db.tutorApplications
+    .filter((a) => a.userId === profile.userId)
+    .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())[0];
+  if (latestApp && (newStatus === 'approved' || newStatus === 'suspended')) {
+    latestApp.status = newStatus;
+    latestApp.reviewedAt = profile.updatedAt;
+    latestApp.reviewedBy = req.user!.id;
+    await upsertTutorApplicationToSupabase(latestApp, req.supabaseAccessToken);
+  }
+
   // Suspension overrides active subscription — immediately hides listings
   if (newStatus === 'suspended') {
-    addNotification(
+    const notif = addNotification(
       profile.userId,
       'tutor_suspended',
       'Tutor account suspended',
       'Your tutor profile has been suspended by an administrator. Your listings are hidden until reactivated.',
       '/tutor'
     );
+    await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   } else {
-    addNotification(
+    const notif = addNotification(
       profile.userId,
       'tutor_reactivated',
       'Tutor account reactivated',
-      'Your tutor profile has been reactivated. If you have an active subscription, your published tutorials are visible again.',
+      'Your tutor profile has been reactivated. Open your Tutor Dashboard to manage your tutorials.',
       '/tutor'
     );
+    await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   }
 
   addAuditLog(
@@ -3450,13 +3545,17 @@ app.post('/api/admin/tutorials/:id/status', requireAdmin, async (req: AuthedRequ
   res.json({ tutorial: tut });
 });
 
-app.get('/api/admin/users', requireAdmin, (_req, res) => {
+app.get('/api/admin/users', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   res.json({ users: db.users.map((u) => toPublicUser(u)) });
 });
 
-app.post('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/users/:id/status', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const target = db.users.find((u) => u.id === req.params.id);
   if (!target) {
     res.status(404).json({ error: 'User not found.' });
@@ -3466,15 +3565,29 @@ app.post('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: 
     res.status(400).json({ error: 'Admin accounts cannot be suspended here.' });
     return;
   }
+  const prevStatus = target.status;
   target.status = req.body?.status === 'suspended' ? 'suspended' : 'active';
+
+  const saved = await upsertProfileToSupabase(target, req.supabaseAccessToken);
+  if (!saved.ok) {
+    target.status = prevStatus;
+    res.status(500).json({ error: `Could not update account status: ${saved.error || 'Database error.'}` });
+    return;
+  }
+
   addAuditLog(req.user!, `USER_${target.status.toUpperCase()}`, 'user', target.id, `${target.email} set to ${target.status}.`);
   saveDb();
   res.json({ user: toPublicUser(target) });
 });
 
-app.get('/api/admin/subscriptions', requireAdmin, (_req, res) => {
-  runSubscriptionLifecycleSweep();
+app.get('/api/admin/subscriptions', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
+  const sweep = runSubscriptionLifecycleSweep();
+  if (sweep.expiredSubscriptions.length > 0) {
+    await Promise.all(sweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+  }
   const list = db.subscriptions.map((s) => {
     const profile = db.tutorProfiles.find((p) => p.userId === s.tutorUserId);
     return { ...s, tutorName: profile?.fullName || 'Unknown' };
@@ -3482,8 +3595,10 @@ app.get('/api/admin/subscriptions', requireAdmin, (_req, res) => {
   res.json({ subscriptions: list });
 });
 
-app.post('/api/admin/subscriptions/manual', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/subscriptions/manual', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const tutorUserId = safeText(req.body?.tutorUserId, 80);
   const action = req.body?.action === 'deactivate' ? 'deactivate' : 'activate';
   const planId = safeText(req.body?.planId, 80);
@@ -3497,39 +3612,38 @@ app.post('/api/admin/subscriptions/manual', requireAdmin, (req: AuthedRequest, r
   const nowIso = new Date().toISOString();
 
   if (action === 'deactivate') {
+    const updatedSubs: typeof db.subscriptions = [];
     for (const sub of db.subscriptions) {
       if (sub.tutorUserId === profile.userId && sub.status === 'active') {
         sub.status = 'expired';
         sub.updatedAt = nowIso;
+        updatedSubs.push(sub);
       }
     }
-    for (const tut of db.tutorials) {
-      if (tut.tutorUserId === profile.userId && tut.status === 'published') {
-        tut.status = 'inactive_expired';
-        tut.updatedAt = nowIso;
-      }
-    }
+    await Promise.all(updatedSubs.map((s) => upsertSubscriptionToSupabase(s, req.supabaseAccessToken)));
     addAuditLog(
       req.user!,
       'SUBSCRIPTION_MANUAL_DEACTIVATE',
       'subscription',
       profile.userId,
-      `Manually deactivated subscription for ${profile.fullName}. ${note}`
+      `Manually moved ${profile.fullName} to Free plan. ${note}`
     );
     saveDb();
     res.json({ ok: true });
     return;
   }
 
-  const plan = db.subscriptionPlans.find((p) => p.id === planId) || db.subscriptionPlans[0];
+  const plan = db.subscriptionPlans.find((p) => p.id === planId) || db.subscriptionPlans.find((p) => Number(p.priceNgn) > 0) || db.subscriptionPlans[0];
   if (!plan) {
     res.status(400).json({ error: 'No subscription plan available.' });
     return;
   }
+  const cancelledSubs: typeof db.subscriptions = [];
   for (const sub of db.subscriptions) {
     if (sub.tutorUserId === profile.userId && sub.status === 'active') {
       sub.status = 'cancelled';
       sub.updatedAt = nowIso;
+      cancelledSubs.push(sub);
     }
   }
   const expiresAt = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
@@ -3552,14 +3666,19 @@ app.post('/api/admin/subscriptions/manual', requireAdmin, (req: AuthedRequest, r
     updatedAt: nowIso,
   };
   db.subscriptions.unshift(sub);
+  await Promise.all([
+    ...cancelledSubs.map((s) => upsertSubscriptionToSupabase(s, req.supabaseAccessToken)),
+    upsertSubscriptionToSupabase(sub, req.supabaseAccessToken),
+  ]);
   const reactivatedCount = reactivateEligibleTutorTutorials(profile.userId);
-  addNotification(
+  const notif = addNotification(
     profile.userId,
     'subscription_activated',
     'Subscription activated by admin',
     `Your ${plan.name} plan is active until ${new Date(expiresAt).toLocaleDateString()}.${reactivatedCount > 0 ? ` ${reactivatedCount} tutorial(s) reactivated.` : ''}`,
     '/tutor/subscription'
   );
+  await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   addAuditLog(
     req.user!,
     'SUBSCRIPTION_MANUAL_ACTIVATE',
@@ -3868,8 +3987,10 @@ app.delete('/api/admin/exam-types/:id', requireAdmin, (req: AuthedRequest, res: 
   res.json({ ok: true });
 });
 
-app.get('/api/admin/settings', requireAdmin, (_req, res) => {
+app.get('/api/admin/settings', requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  await refreshPlatformSettingsFromSupabase(db);
   const paystack = getPaystackStatus();
   res.json({
     settings: {
@@ -3879,8 +4000,10 @@ app.get('/api/admin/settings', requireAdmin, (_req, res) => {
   });
 });
 
-app.put('/api/admin/settings', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.put('/api/admin/settings', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
+  const prevSettings = { ...db.settings };
   if (typeof req.body?.platformName === 'string' && req.body.platformName.trim()) {
     db.settings.platformName = safeText(req.body.platformName, 60);
   }
@@ -3891,10 +4014,30 @@ app.put('/api/admin/settings', requireAdmin, (req: AuthedRequest, res: Response)
     const email = safeEmail(req.body.supportEmail);
     if (email) db.settings.supportEmail = email;
   }
+  if (req.body?.supportWhatsapp !== undefined) {
+    db.settings.supportWhatsapp = safeText(req.body.supportWhatsapp, 180);
+  }
+  if (req.body?.supportTelegram !== undefined) {
+    db.settings.supportTelegram = safeText(req.body.supportTelegram, 180);
+  }
+  if (req.body?.supportPhone !== undefined) {
+    db.settings.supportPhone = safeText(req.body.supportPhone, 40);
+  }
+  if (req.body?.supportHours !== undefined) {
+    db.settings.supportHours = safeText(req.body.supportHours, 120);
+  }
   if (req.body?.allowReapplyAfterRejection !== undefined) {
     db.settings.allowReapplyAfterRejection = Boolean(req.body.allowReapplyAfterRejection);
   }
-  addAuditLog(req.user!, 'SETTINGS_UPDATED', 'settings', 'platform', 'Updated platform settings.');
+
+  const saved = await upsertSettingsToSupabase(db.settings, req.supabaseAccessToken);
+  if (!saved.ok) {
+    db.settings = prevSettings;
+    res.status(500).json({ error: `Could not save settings: ${saved.error || 'Database error.'}` });
+    return;
+  }
+
+  addAuditLog(req.user!, 'SETTINGS_UPDATED', 'settings', 'platform', 'Updated platform and contact settings.');
   saveDb();
   const paystack = getPaystackStatus();
   res.json({
@@ -3910,8 +4053,16 @@ app.get('/api/admin/audit-logs', requireAdmin, (_req, res) => {
   res.json({ auditLogs: db.auditLogs.slice(0, 200) });
 });
 
-app.post('/api/admin/run-expiry-sweep', requireAdmin, (req: AuthedRequest, res: Response) => {
+app.post('/api/admin/run-expiry-sweep', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const db = getDb();
+  await refreshAdminCoreDataFromSupabase(db);
   const result = runSubscriptionLifecycleSweep();
+  if (result.expiredSubscriptions.length > 0) {
+    await Promise.all(
+      result.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s, req.supabaseAccessToken))
+    );
+  }
   addAuditLog(
     req.user!,
     'EXPIRY_SWEEP_RUN',
@@ -3920,7 +4071,7 @@ app.post('/api/admin/run-expiry-sweep', requireAdmin, (req: AuthedRequest, res: 
     `Expired: ${result.expiredCount}, Reminders: ${result.remindersSentCount}`
   );
   saveDb();
-  res.json(result);
+  res.json({ expiredCount: result.expiredCount, remindersSentCount: result.remindersSentCount });
 });
 
 // Unknown API routes return clean JSON 404

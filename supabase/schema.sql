@@ -481,6 +481,10 @@ create table if not exists public.platform_settings (
   light_color text not null default '#60A5FA',
   ice_color text not null default '#F5F8FF',
   support_email text not null default 'support@grobaax.com',
+  support_whatsapp text not null default '',
+  support_telegram text not null default '',
+  support_phone text not null default '',
+  support_hours text not null default '',
   allow_reapply_after_rejection boolean not null default true,
   updated_at timestamptz not null default now()
 );

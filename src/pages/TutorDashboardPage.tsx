@@ -1925,11 +1925,15 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
               {activeSub ? (
                 <div className="rounded-2xl bg-[#F1F6FF] border border-[#60A5FA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-[#0B47A1] flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" /> Active: {activeSub.planName} Plan ({formatNaira(activeSub.priceNgn)})
+                    <p className="text-sm font-bold text-[#0B47A1] flex items-center gap-2 flex-wrap">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Active: {activeSub.planName} Plan ({formatNaira(activeSub.priceNgn)})</span>
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#1769E8] border border-[#BFDBFE] tabular-nums">
+                        {Math.max(1, Math.ceil((new Date(activeSub.expiresAt).getTime() - Date.now()) / 86400000))} days left
+                      </span>
                     </p>
-                    <p className="text-xs text-[#334155] mt-0.5">
-                      Valid until {formatDate(activeSub.expiresAt)} · Full profile, booking, and WhatsApp connections are active. Renewing early adds time onto your current expiration date.
+                    <p className="text-xs text-[#334155] mt-1">
+                      Valid until {formatDate(activeSub.expiresAt)} · Full profile, booking, and WhatsApp connections are active. Once expired, your account automatically switches to the Free plan. Renewing early adds time onto your current expiration date.
                     </p>
                     {tutorialLimit > 0 && (
                       <div className="mt-3 max-w-sm">

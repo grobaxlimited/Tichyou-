@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
   Building2,
   Check,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Copy,
@@ -345,6 +347,9 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
         settings: '/tutor/settings',
       };
       navigate(routeMap[next]);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
     },
     [navigate]
   );
@@ -1049,11 +1054,38 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
     return { label: 'Unpublished', tone: 'slate' as const };
   };
 
+  const mobilePageTitles: Record<TutorTab, string> = {
+    dashboard: 'Tutor Dashboard',
+    profile: 'My Profile',
+    add: editingTutId ? 'Edit Tutorial' : 'Add Tutorial',
+    tutorials: 'My Tutorials',
+    learners: 'My Learners',
+    examinations: 'Examinations',
+    certificates: 'Certificates',
+    subscription: 'Subscription',
+    settings: 'Settings',
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      {/* Mobile-only full-page Back Header when viewing any Tutor sub-page */}
+      {tab !== 'dashboard' && (
+        <div className="lg:hidden mb-5">
+          <button
+            type="button"
+            onClick={() => switchTab('dashboard')}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#1769E8] hover:text-[#0B47A1] px-2 py-1.5 -ml-2 rounded-lg hover:bg-[#F1F6FF] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Tutor Dashboard</span>
+          </button>
+          <p className="sr-only">{mobilePageTitles[tab]}</p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Sidebar */}
-        <aside className="lg:col-span-3 space-y-1">
+        {/* Desktop Sidebar (hidden on mobile so every section opens as a full page) */}
+        <aside className="hidden lg:block lg:col-span-3 space-y-1">
           <div className="px-4 pb-3 mb-2 border-b border-[#E2E8F0]">
             <p className="text-xs font-semibold text-[#1769E8]">Tutor Workspace</p>
             <p className="text-sm font-bold text-[#172B4D] truncate mt-0.5">{profile?.fullName || user.fullName}</p>
@@ -1100,8 +1132,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
           </button>
         </aside>
 
-        {/* Content */}
-        <main className="lg:col-span-9 space-y-6">
+        {/* Content (full viewport width on mobile sub-pages) */}
+        <main className="lg:col-span-9 space-y-6 min-w-0">
           {tab === 'dashboard' && (
             <>
               <div>
@@ -1284,6 +1316,65 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                     <p className="text-2xl font-extrabold text-[#172B4D] mt-1 tabular-nums">{val}</p>
                   </div>
                 ))}
+              </div>
+
+              {/* Mobile-only Tutor Workspace menu (each item opens a dedicated full sub-page) */}
+              <div className="lg:hidden space-y-3 pt-1">
+                <div className="px-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">Tutor Workspace</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-[#E2E8F0] divide-y divide-[#E2E8F0] overflow-hidden">
+                  {navItems
+                    .filter((item) => item.id !== 'dashboard')
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          if (item.id === 'add') {
+                            goToAddTutorial(true);
+                            return;
+                          }
+                          switchTab(item.id);
+                        }}
+                        className="w-full flex items-center justify-between gap-3 px-4 py-4 text-left hover:bg-[#F5F8FF] transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              item.id === 'add' && stats.totalTutorials === 0
+                                ? 'bg-[#1769E8] text-white'
+                                : 'bg-[#F1F6FF] text-[#1769E8]'
+                            }`}
+                          >
+                            {item.icon}
+                          </span>
+                          <span className="text-sm font-semibold text-[#172B4D] truncate">{item.label}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-2 shrink-0">
+                          {item.badge ? (
+                            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#1769E8] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                              {item.badge}
+                            </span>
+                          ) : item.badgeText ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#1769E8] text-white text-[10px] font-bold tracking-wide">
+                              {item.badgeText}
+                            </span>
+                          ) : null}
+                          <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                        </span>
+                      </button>
+                    ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl border border-[#E2E8F0] bg-white text-sm font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign Out
+                </button>
               </div>
             </>
           )}

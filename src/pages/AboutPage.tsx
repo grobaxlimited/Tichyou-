@@ -23,8 +23,8 @@ export function AboutPage() {
     },
     {
       icon: ShieldCheck,
-      title: 'Reviewed & Verified Profiles',
-      desc: 'Every tutor application is reviewed by our admin team before publishing. Public profiles only show City, LGA, and State—never private home addresses.',
+      title: 'Instant Setup & Privacy',
+      desc: 'Qualified tutors activate their dashboard immediately upon applying. Public profiles only show City, LGA, and State—never private home addresses.',
     },
     {
       icon: Award,

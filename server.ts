@@ -464,9 +464,10 @@ function activateVerifiedPayment(
   payment.verifiedAt = nowIso;
 
   // Extend from current active expiry if renewing early
+  const durationDays = Math.max(1, Math.round(Number(plan.durationDays) || 30));
   const currentActive = getActiveSubscription(payment.tutorUserId);
   const baseMs = currentActive ? new Date(currentActive.expiresAt).getTime() : Date.now();
-  const expiresAt = new Date(baseMs + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
 
   if (currentActive) {
     currentActive.status = 'cancelled';
@@ -1385,6 +1386,119 @@ app.post('/api/notifications/read-all', requireAuth, async (req: AuthedRequest, 
 });
 
 // ---------- TUTOR APPLICATIONS (FREE) ----------
+async function autoApproveApplicationInSupabase(
+  db: ReturnType<typeof getDb>,
+  application: TutorApplication,
+  applicant: UserEntity | undefined,
+  accessToken?: string,
+  adminNote = 'Automatically approved.'
+): Promise<{ ok: boolean; error?: string; profile: TutorProfile }> {
+  const nowIso = new Date().toISOString();
+  const prevApp = { ...application };
+  const prevRole = applicant?.role;
+  application.status = 'approved';
+  application.adminNote = adminNote;
+  application.reviewedAt = nowIso;
+  application.reviewedBy = 'system_auto';
+
+  let profile = db.tutorProfiles.find((p) => p.userId === application.userId);
+  const prevProfile = profile ? { ...profile } : null;
+  let createdNewProfile = false;
+
+  if (!profile) {
+    profile = {
+      id: generateId('tprof'),
+      userId: application.userId,
+      fullName: application.fullName,
+      avatarUrl: application.avatarUrl || applicant?.avatarUrl,
+      phone: application.phone,
+      whatsappNumber: application.whatsappNumber,
+      state: application.state,
+      lga: application.lga,
+      city: application.city,
+      location: application.location,
+      educationLevels: application.educationLevel ? [application.educationLevel] : undefined,
+      examTypes: application.examTypes,
+      academicStatus: application.academicStatus,
+      portfolioUrl: application.portfolioUrl,
+      bio: application.bio,
+      experience: application.experience,
+      expertise: application.expertise,
+      teachingMode: application.teachingMode,
+      status: 'approved',
+      organizationName: application.fullName,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.tutorProfiles.unshift(profile);
+    createdNewProfile = true;
+  } else {
+    profile.status = 'approved';
+    profile.fullName = application.fullName || profile.fullName;
+    profile.avatarUrl = application.avatarUrl || profile.avatarUrl || applicant?.avatarUrl;
+    profile.phone = application.phone || profile.phone;
+    profile.whatsappNumber = application.whatsappNumber || profile.whatsappNumber;
+    profile.state = application.state || profile.state;
+    profile.lga = application.lga || profile.lga;
+    profile.city = application.city || profile.city;
+    profile.location = application.location || profile.location;
+    if (application.educationLevel && !(profile.educationLevels || []).includes(application.educationLevel)) {
+      profile.educationLevels = [...(profile.educationLevels || []), application.educationLevel];
+    }
+    profile.examTypes = application.examTypes || profile.examTypes;
+    profile.academicStatus = application.academicStatus || profile.academicStatus;
+    profile.portfolioUrl = application.portfolioUrl || profile.portfolioUrl;
+    profile.bio = application.bio || profile.bio;
+    profile.experience = application.experience || profile.experience;
+    if (application.expertise?.length) profile.expertise = application.expertise;
+    profile.teachingMode = application.teachingMode || profile.teachingMode;
+    profile.updatedAt = nowIso;
+  }
+
+  if (applicant && applicant.role === 'learner') {
+    applicant.role = 'tutor';
+  }
+
+  const appSave = await upsertTutorApplicationToSupabase(application, accessToken);
+  if (!appSave.ok) {
+    Object.assign(application, prevApp);
+    if (applicant && prevRole) applicant.role = prevRole;
+    if (createdNewProfile) {
+      db.tutorProfiles = db.tutorProfiles.filter((p) => p.id !== profile!.id);
+    } else if (prevProfile) {
+      Object.assign(profile, prevProfile);
+    }
+    return { ok: false, error: appSave.error, profile };
+  }
+
+  const profSave = await upsertTutorProfileToSupabase(profile, accessToken);
+  if (!profSave.ok) {
+    Object.assign(application, prevApp);
+    if (applicant && prevRole) applicant.role = prevRole;
+    if (createdNewProfile) {
+      db.tutorProfiles = db.tutorProfiles.filter((p) => p.id !== profile!.id);
+    } else if (prevProfile) {
+      Object.assign(profile, prevProfile);
+    }
+    return { ok: false, error: profSave.error, profile };
+  }
+
+  if (applicant && applicant.role !== prevRole) {
+    await upsertProfileToSupabase(applicant, accessToken);
+  }
+
+  const notif = addNotification(
+    application.userId,
+    'application_approved',
+    'Your tutor profile is approved!',
+    'Your tutor application was approved automatically. Open your Tutor Dashboard to set up your profile and add tutorials.',
+    '/tutor'
+  );
+  await insertNotificationToSupabase(notif, accessToken);
+
+  return { ok: true, profile };
+}
+
 app.get('/api/tutor-applications/mine', requireAuth, async (req: AuthedRequest, res: Response) => {
   const db = getDb();
   res.setHeader('Cache-Control', 'no-store');
@@ -1392,7 +1506,15 @@ app.get('/api/tutor-applications/mine', requireAuth, async (req: AuthedRequest, 
   const applications = db.tutorApplications
     .filter((a) => a.userId === req.user!.id)
     .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-  const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id) || null;
+  let profile = db.tutorProfiles.find((p) => p.userId === req.user!.id) || null;
+  const latest = applications[0];
+  if (latest && latest.status === 'pending' && profile?.status !== 'suspended' && req.user!.status !== 'suspended') {
+    const approved = await autoApproveApplicationInSupabase(db, latest, req.user!, req.supabaseAccessToken);
+    if (approved.ok) {
+      profile = approved.profile;
+      saveDb();
+    }
+  }
   res.json({
     applications,
     latestApplication: applications[0] || null,
@@ -1401,9 +1523,12 @@ app.get('/api/tutor-applications/mine', requireAuth, async (req: AuthedRequest, 
   });
 });
 
-app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/tutor-applications', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
+  await refreshUserTutorStateFromSupabase(db, user.id);
+
   const existingProfile = db.tutorProfiles.find((p) => p.userId === user.id);
   if (existingProfile && existingProfile.status === 'approved') {
     res.status(400).json({ error: 'You are already an approved tutor.' });
@@ -1417,7 +1542,18 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
     .filter((a) => a.userId === user.id)
     .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())[0];
   if (latest && latest.status === 'pending') {
-    res.status(400).json({ error: 'You already have a pending tutor application under review.' });
+    const approved = await autoApproveApplicationInSupabase(db, latest, user, req.supabaseAccessToken);
+    if (!approved.ok) {
+      res.status(500).json({ error: `Could not approve application: ${approved.error || 'Database error.'}` });
+      return;
+    }
+    saveDb();
+    res.status(200).json({
+      application: latest,
+      profile: approved.profile,
+      user: toPublicUser(user),
+      autoApproved: true,
+    });
     return;
   }
   if (latest && latest.status === 'rejected' && !db.settings.allowReapplyAfterRejection) {
@@ -1466,6 +1602,7 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
     return;
   }
 
+  const nowIso = new Date().toISOString();
   const application: TutorApplication = {
     id: generateId('tapp'),
     userId: user.id,
@@ -1485,26 +1622,38 @@ app.post('/api/tutor-applications', requireAuth, (req: AuthedRequest, res: Respo
     experience: experience || 'Teaching experience provided upon request',
     expertise,
     teachingMode,
-    status: 'pending',
-    submittedAt: new Date().toISOString(),
+    status: 'approved',
+    adminNote: 'Automatically approved.',
+    submittedAt: nowIso,
+    reviewedAt: nowIso,
+    reviewedBy: 'system_auto',
   };
 
   // Persist uploaded profile picture onto the user's account so it shows everywhere immediately
+  const prevAvatar = user.avatarUrl;
   if (avatarUrl && isValidSafeImageUrl(avatarUrl)) {
     user.avatarUrl = avatarUrl;
   }
 
   db.tutorApplications.unshift(application);
-  addNotification(
-    user.id,
-    'application_submitted',
-    'Tutor application submitted',
-    'Your tutor application has been sent to our admin team for review. You will be notified once a decision is made.',
-    '/profile'
-  );
+  const approved = await autoApproveApplicationInSupabase(db, application, user, req.supabaseAccessToken);
+  if (!approved.ok) {
+    db.tutorApplications = db.tutorApplications.filter((a) => a.id !== application.id);
+    user.avatarUrl = prevAvatar;
+    res.status(500).json({ error: `Could not complete tutor activation: ${approved.error || 'Database error.'}` });
+    return;
+  }
+  if (user.avatarUrl !== prevAvatar) {
+    await upsertProfileToSupabase(user, req.supabaseAccessToken);
+  }
   saveDb();
 
-  res.status(201).json({ application, user: toPublicUser(user) });
+  res.status(201).json({
+    application,
+    profile: approved.profile,
+    user: toPublicUser(user),
+    autoApproved: true,
+  });
 });
 
 // ---------- SUBSCRIPTIONS & PAYSTACK ----------
@@ -1531,9 +1680,16 @@ app.get('/api/tutor/subscription', requireAuth, async (req: AuthedRequest, res: 
     refreshSubscriptionPlansFromSupabase(db),
     refreshUserTutorStateFromSupabase(db, req.user!.id),
   ]);
-  runSubscriptionLifecycleSweep();
+  const sweep = runSubscriptionLifecycleSweep();
+  if (sweep.expiredSubscriptions.length > 0) {
+    await Promise.all(sweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+  }
   const profile = db.tutorProfiles.find((p) => p.userId === req.user!.id);
-  const activeSub = getActiveSubscription(req.user!.id);
+  const usage = getTutorTutorialUsage(req.user!.id);
+  const activeSub = usage.activeSub;
+  const daysRemaining = activeSub
+    ? Math.max(0, Math.ceil((new Date(activeSub.expiresAt).getTime() - Date.now()) / 86400000))
+    : 0;
   const history = db.subscriptions.filter((s) => s.tutorUserId === req.user!.id);
   const payments = db.payments
     .filter((p) => p.tutorUserId === req.user!.id)
@@ -1543,6 +1699,12 @@ app.get('/api/tutor/subscription', requireAuth, async (req: AuthedRequest, res: 
   res.json({
     tutorProfile: profile || null,
     activeSubscription: activeSub,
+    isPaidPlan: usage.isPaidPlan,
+    currentPlanName: usage.planName,
+    tutorialLimit: usage.limit,
+    tutorialsUsed: usage.used,
+    tutorialsRemaining: usage.remaining,
+    daysRemaining,
     subscriptionHistory: history,
     payments,
     plans: db.subscriptionPlans
@@ -1944,6 +2106,9 @@ app.get('/api/tutor/bootstrap', requireAuth, async (req: AuthedRequest, res: Res
     tutorialLimit: usage.limit,
     tutorialsUsed: usage.used,
     tutorialsRemaining: usage.remaining,
+    daysRemaining: usage.activeSub
+      ? Math.max(0, Math.ceil((new Date(usage.activeSub.expiresAt).getTime() - Date.now()) / 86400000))
+      : 0,
     connections,
     records,
     examinations: exams,
@@ -1968,7 +2133,10 @@ app.get('/api/tutor/dashboard', requireAuth, async (req: AuthedRequest, res: Res
     refreshUserTutorStateFromSupabase(db, user.id),
     refreshTutorialsFromSupabase(db),
   ]);
-  runSubscriptionLifecycleSweep();
+  const sweep = runSubscriptionLifecycleSweep();
+  if (sweep.expiredSubscriptions.length > 0) {
+    await Promise.all(sweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+  }
   const profile = db.tutorProfiles.find((p) => p.userId === user.id) || null;
   const activeSub = getActiveSubscription(user.id);
   const myTutorials = db.tutorials.filter((t) => t.tutorUserId === user.id);
@@ -3249,10 +3417,20 @@ app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
   });
 });
 
-app.get('/api/admin/tutor-applications', requireAdmin, async (_req, res) => {
+app.get('/api/admin/tutor-applications', requireAdmin, async (req: AuthedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   await refreshAdminCoreDataFromSupabase(db);
+  const pendingApps = db.tutorApplications.filter((a) => a.status === 'pending');
+  let autoApprovedAny = false;
+  for (const pending of pendingApps) {
+    const applicant = db.users.find((u) => u.id === pending.userId);
+    const existingProfile = db.tutorProfiles.find((p) => p.userId === pending.userId);
+    if (applicant?.status === 'suspended' || existingProfile?.status === 'suspended') continue;
+    const approved = await autoApproveApplicationInSupabase(db, pending, applicant, req.supabaseAccessToken);
+    if (approved.ok) autoApprovedAny = true;
+  }
+  if (autoApprovedAny) saveDb();
   const applications = [...db.tutorApplications].sort(
     (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
   );
@@ -3638,6 +3816,27 @@ app.post('/api/admin/subscriptions/manual', requireAdmin, async (req: AuthedRequ
     res.status(400).json({ error: 'No subscription plan available.' });
     return;
   }
+  if (plan.id === 'plan_free' || Number(plan.priceNgn) <= 0) {
+    const expiredSubs: typeof db.subscriptions = [];
+    for (const sub of db.subscriptions) {
+      if (sub.tutorUserId === profile.userId && sub.status === 'active') {
+        sub.status = 'expired';
+        sub.updatedAt = nowIso;
+        expiredSubs.push(sub);
+      }
+    }
+    await Promise.all(expiredSubs.map((s) => upsertSubscriptionToSupabase(s, req.supabaseAccessToken)));
+    addAuditLog(
+      req.user!,
+      'SUBSCRIPTION_MANUAL_FREE',
+      'subscription',
+      profile.userId,
+      `Moved ${profile.fullName} to Free plan. ${note}`
+    );
+    saveDb();
+    res.json({ ok: true, movedToFree: true });
+    return;
+  }
   const cancelledSubs: typeof db.subscriptions = [];
   for (const sub of db.subscriptions) {
     if (sub.tutorUserId === profile.userId && sub.status === 'active') {
@@ -3646,7 +3845,8 @@ app.post('/api/admin/subscriptions/manual', requireAdmin, async (req: AuthedRequ
       cancelledSubs.push(sub);
     }
   }
-  const expiresAt = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const durationDays = Math.max(1, Math.round(Number(plan.durationDays) || 30));
+  const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
   const sub = {
     id: generateId('sub'),
     tutorUserId: profile.userId,
@@ -4251,6 +4451,17 @@ export function initializeBackend(): Promise<void> {
         if (hydration.hydrated && hydration.mergedCount > 0) {
           restoreOrphanedApprovedTutorProfiles();
           ensureStarterAndProPlans();
+          const pendingOnBoot = db.tutorApplications.filter((a) => a.status === 'pending');
+          for (const pending of pendingOnBoot) {
+            const applicant = db.users.find((u) => u.id === pending.userId);
+            const existingProfile = db.tutorProfiles.find((p) => p.userId === pending.userId);
+            if (applicant?.status === 'suspended' || existingProfile?.status === 'suspended') continue;
+            await autoApproveApplicationInSupabase(db, pending, applicant);
+          }
+          const bootSweep = runSubscriptionLifecycleSweep();
+          if (bootSweep.expiredSubscriptions.length > 0) {
+            await Promise.all(bootSweep.expiredSubscriptions.map((s) => upsertSubscriptionToSupabase(s)));
+          }
           saveDb({ skipSync: true });
           console.log(`Hydrated ${hydration.mergedCount} record(s) from Supabase PostgreSQL.`);
         } else if (!hydration.hydrated && process.env.VERCEL) {

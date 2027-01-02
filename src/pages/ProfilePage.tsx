@@ -179,14 +179,27 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     }
     setSubmittingApp(true);
     try {
-      await apiRequest('/api/tutor-applications', {
+      const res = await apiRequest<{
+        application: TutorApplication;
+        user?: any;
+        autoApproved?: boolean;
+      }>('/api/tutor-applications', {
         method: 'POST',
         body: JSON.stringify({
           ...appForm,
           location: `${appForm.city}, ${appForm.lga}, ${appForm.state}`,
         }),
       });
-      toast('Tutor application submitted! Our admin team will review it shortly.', 'success');
+      if (res?.user) {
+        applyUserUpdate(res.user);
+      }
+      if (res?.autoApproved || res?.application?.status === 'approved' || res?.user?.isApprovedTutor) {
+        toast('Your tutor profile is approved! Opening your Tutor Dashboard.', 'success');
+        await refreshMe();
+        navigate('/tutor');
+        return;
+      }
+      toast('Tutor profile activated.', 'success');
       await refreshMe();
       await loadAccountData();
     } catch (err: any) {
@@ -551,7 +564,7 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                     <form onSubmit={handleSubmitApplication} className="mt-6 space-y-4 bg-white border border-[#E2E8F0] rounded-2xl p-6">
                       <div className="rounded-xl bg-[#F1F6FF] border border-[#D8E6FF] p-3.5 text-sm text-[#0B47A1] flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#1769E8]" />
-                        <span>Your application will be reviewed by our admin team. You will be notified once approved.</span>
+                        <span>Tutor accounts are approved automatically once submitted, giving you immediate access to your Tutor Dashboard.</span>
                       </div>
 
                       <ImageUploadField

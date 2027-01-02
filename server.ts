@@ -55,6 +55,7 @@ import {
   scheduleSupabaseSync,
   syncDatabaseToSupabase,
   upsertCategoryToSupabase,
+  upsertConnectionToSupabase,
   upsertLearningRecordToSupabase,
   upsertPaymentToSupabase,
   upsertProfileToSupabase,
@@ -2607,7 +2608,8 @@ app.get('/api/tutor/learners', requireAuth, (req: AuthedRequest, res: Response) 
   res.json({ connections, records, exams, results, certificates });
 });
 
-app.post('/api/tutor/learners/invite', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/tutor/learners/invite', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const user = req.user!;
   const profile = db.tutorProfiles.find((p) => p.userId === user.id);
@@ -2661,13 +2663,21 @@ app.post('/api/tutor/learners/invite', requireAuth, (req: AuthedRequest, res: Re
   };
   db.tutorLearnerConnections.unshift(connection);
 
-  addNotification(
+  const savedConn = await upsertConnectionToSupabase(connection, req.supabaseAccessToken);
+  if (!savedConn.ok) {
+    db.tutorLearnerConnections = db.tutorLearnerConnections.filter((c) => c.id !== connection.id);
+    res.status(500).json({ error: `Could not send invitation: ${savedConn.error || 'Database error.'}` });
+    return;
+  }
+
+  const notif = addNotification(
     learner.id,
     'connection_invite',
     'New tutor connection request',
     `${profile.fullName} invited you to connect for "${connection.tutorialTitle}". Accept to track your learning, take exams, and receive certificates.`,
     '/profile/learning'
   );
+  await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   saveDb();
   res.status(201).json({ connection });
 });
@@ -2762,7 +2772,8 @@ app.get('/api/learner/dashboard', requireAuth, async (req: AuthedRequest, res: R
   res.json({ connections, learningRecords, examinations: exams, certificates });
 });
 
-app.post('/api/learner/connections/request', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/learner/connections/request', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
   const learner = req.user!;
   const tutorProfileId = safeText(req.body?.tutorProfileId, 80);
@@ -2844,7 +2855,14 @@ app.post('/api/learner/connections/request', requireAuth, (req: AuthedRequest, r
   };
   db.tutorLearnerConnections.unshift(connection);
 
-  addNotification(
+  const savedReq = await upsertConnectionToSupabase(connection, req.supabaseAccessToken);
+  if (!savedReq.ok) {
+    db.tutorLearnerConnections = db.tutorLearnerConnections.filter((c) => c.id !== connection.id);
+    res.status(500).json({ error: `Could not save booking request: ${savedReq.error || 'Database error.'}` });
+    return;
+  }
+
+  const reqNotif = addNotification(
     profile.userId,
     source === 'whatsapp' ? 'whatsapp_inquiry' : 'booking_request',
     source === 'whatsapp' ? 'New WhatsApp inquiry — approve learner' : 'New learner booking request',
@@ -2853,15 +2871,23 @@ app.post('/api/learner/connections/request', requireAuth, (req: AuthedRequest, r
       : `${learner.fullName} requested to book "${connection.tutorialTitle}". Review and accept in My Learners to add them to your list.`,
     '/tutor/learners'
   );
+  await insertNotificationToSupabase(reqNotif, req.supabaseAccessToken);
   saveDb();
   res.status(201).json({ connection, alreadyExists: false });
 });
 
-app.post('/api/tutor/learners/requests/:id/respond', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/tutor/learners/requests/:id/respond', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  const conn = db.tutorLearnerConnections.find(
+  let conn = db.tutorLearnerConnections.find(
     (c) => c.id === req.params.id && c.tutorUserId === req.user!.id
   );
+  if (!conn) {
+    await refreshTutorBootstrapDataFromSupabase(db, req.user!.id);
+    conn = db.tutorLearnerConnections.find(
+      (c) => c.id === req.params.id && c.tutorUserId === req.user!.id
+    );
+  }
   if (!conn) {
     res.status(404).json({ error: 'Booking request not found.' });
     return;
@@ -2870,34 +2896,68 @@ app.post('/api/tutor/learners/requests/:id/respond', requireAuth, (req: AuthedRe
     res.status(403).json({ error: 'Only learner booking requests can be approved by the tutor.' });
     return;
   }
+
+  // Idempotent if already handled: ensure database is synced and return existing state.
   if (conn.status !== 'pending') {
-    res.status(400).json({ error: 'This booking request has already been handled.' });
+    await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+    const existingRecord = db.learningRecords.find((r) => r.connectionId === conn!.id) || null;
+    if (existingRecord) {
+      await upsertLearningRecordToSupabase(existingRecord, req.supabaseAccessToken);
+    }
+    res.json({ connection: conn, learningRecord: existingRecord, alreadyHandled: true });
     return;
   }
 
+  const prevStatus = conn.status;
+  const prevRespondedAt = conn.respondedAt;
   const decision = req.body?.decision === 'accepted' ? 'accepted' : 'declined';
   const nowIso = new Date().toISOString();
   conn.status = decision;
   conn.respondedAt = nowIso;
 
+  const savedConn = await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+  if (!savedConn.ok) {
+    conn.status = prevStatus;
+    conn.respondedAt = prevRespondedAt;
+    res.status(500).json({ error: `Could not save booking decision: ${savedConn.error || 'Database error.'}` });
+    return;
+  }
+
   let record = null;
+  let notif;
   if (decision === 'accepted') {
-    record = {
-      id: generateId('lrec'),
-      connectionId: conn.id,
-      tutorUserId: conn.tutorUserId,
-      tutorProfileId: conn.tutorProfileId,
-      tutorName: conn.tutorName,
-      learnerUserId: conn.learnerUserId,
-      learnerName: conn.learnerName,
-      tutorialId: conn.tutorialId || 'general',
-      tutorialTitle: conn.tutorialTitle || 'General Tutoring',
-      status: 'active' as const,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    db.learningRecords.unshift(record);
-    addNotification(
+    record = db.learningRecords.find((r) => r.connectionId === conn!.id) || null;
+    let createdNewRecord = false;
+    if (!record) {
+      record = {
+        id: generateId('lrec'),
+        connectionId: conn.id,
+        tutorUserId: conn.tutorUserId,
+        tutorProfileId: conn.tutorProfileId,
+        tutorName: conn.tutorName,
+        learnerUserId: conn.learnerUserId,
+        learnerName: conn.learnerName,
+        tutorialId: conn.tutorialId || 'general',
+        tutorialTitle: conn.tutorialTitle || 'General Tutoring',
+        status: 'active' as const,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.learningRecords.unshift(record);
+      createdNewRecord = true;
+    }
+    const savedRec = await upsertLearningRecordToSupabase(record, req.supabaseAccessToken);
+    if (!savedRec.ok) {
+      if (createdNewRecord) {
+        db.learningRecords = db.learningRecords.filter((r) => r.id !== record!.id);
+      }
+      conn.status = prevStatus;
+      conn.respondedAt = prevRespondedAt;
+      await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+      res.status(500).json({ error: `Could not add learner record: ${savedRec.error || 'Database error.'}` });
+      return;
+    }
+    notif = addNotification(
       conn.learnerUserId,
       'booking_accepted',
       'Booking request accepted!',
@@ -2905,7 +2965,7 @@ app.post('/api/tutor/learners/requests/:id/respond', requireAuth, (req: AuthedRe
       '/profile/learning'
     );
   } else {
-    addNotification(
+    notif = addNotification(
       conn.learnerUserId,
       'booking_declined',
       'Booking request update',
@@ -2914,15 +2974,23 @@ app.post('/api/tutor/learners/requests/:id/respond', requireAuth, (req: AuthedRe
     );
   }
 
+  await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   saveDb();
   res.json({ connection: conn, learningRecord: record });
 });
 
-app.post('/api/learner/connections/:id/respond', requireAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/learner/connections/:id/respond', requireAuth, async (req: AuthedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const db = getDb();
-  const conn = db.tutorLearnerConnections.find(
+  let conn = db.tutorLearnerConnections.find(
     (c) => c.id === req.params.id && c.learnerUserId === req.user!.id
   );
+  if (!conn) {
+    await refreshLearnerLearningRecordsFromSupabase(db, req.user!.id);
+    conn = db.tutorLearnerConnections.find(
+      (c) => c.id === req.params.id && c.learnerUserId === req.user!.id
+    );
+  }
   if (!conn) {
     res.status(404).json({ error: 'Invitation not found.' });
     return;
@@ -2932,38 +3000,71 @@ app.post('/api/learner/connections/:id/respond', requireAuth, (req: AuthedReques
     return;
   }
   if (conn.status !== 'pending') {
-    res.status(400).json({ error: 'This invitation has already been responded to.' });
+    await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+    const existingRecord = db.learningRecords.find((r) => r.connectionId === conn!.id) || null;
+    if (existingRecord) {
+      await upsertLearningRecordToSupabase(existingRecord, req.supabaseAccessToken);
+    }
+    res.json({ connection: conn, learningRecord: existingRecord, alreadyHandled: true });
     return;
   }
+
+  const prevStatus = conn.status;
+  const prevRespondedAt = conn.respondedAt;
   const decision = req.body?.decision === 'accepted' ? 'accepted' : 'declined';
   const nowIso = new Date().toISOString();
   conn.status = decision;
   conn.respondedAt = nowIso;
 
+  const savedConn = await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+  if (!savedConn.ok) {
+    conn.status = prevStatus;
+    conn.respondedAt = prevRespondedAt;
+    res.status(500).json({ error: `Could not save invitation response: ${savedConn.error || 'Database error.'}` });
+    return;
+  }
+
   let record = null;
   if (decision === 'accepted') {
-    record = {
-      id: generateId('lrec'),
-      connectionId: conn.id,
-      tutorUserId: conn.tutorUserId,
-      tutorProfileId: conn.tutorProfileId,
-      tutorName: conn.tutorName,
-      learnerUserId: conn.learnerUserId,
-      learnerName: conn.learnerName,
-      tutorialId: conn.tutorialId || 'general',
-      tutorialTitle: conn.tutorialTitle || 'General Tutoring',
-      status: 'active' as const,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    db.learningRecords.unshift(record);
-    addNotification(
+    record = db.learningRecords.find((r) => r.connectionId === conn!.id) || null;
+    let createdNewRecord = false;
+    if (!record) {
+      record = {
+        id: generateId('lrec'),
+        connectionId: conn.id,
+        tutorUserId: conn.tutorUserId,
+        tutorProfileId: conn.tutorProfileId,
+        tutorName: conn.tutorName,
+        learnerUserId: conn.learnerUserId,
+        learnerName: conn.learnerName,
+        tutorialId: conn.tutorialId || 'general',
+        tutorialTitle: conn.tutorialTitle || 'General Tutoring',
+        status: 'active' as const,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.learningRecords.unshift(record);
+      createdNewRecord = true;
+    }
+    const savedRec = await upsertLearningRecordToSupabase(record, req.supabaseAccessToken);
+    if (!savedRec.ok) {
+      if (createdNewRecord) {
+        db.learningRecords = db.learningRecords.filter((r) => r.id !== record!.id);
+      }
+      conn.status = prevStatus;
+      conn.respondedAt = prevRespondedAt;
+      await upsertConnectionToSupabase(conn, req.supabaseAccessToken);
+      res.status(500).json({ error: `Could not create learning record: ${savedRec.error || 'Database error.'}` });
+      return;
+    }
+    const notif = addNotification(
       conn.tutorUserId,
       'connection_accepted',
       'Learner accepted your invitation',
       `${conn.learnerName} connected with you for "${conn.tutorialTitle}".`,
       '/tutor/learners'
     );
+    await insertNotificationToSupabase(notif, req.supabaseAccessToken);
   }
   saveDb();
   res.json({ connection: conn, learningRecord: record });

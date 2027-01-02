@@ -1200,6 +1200,45 @@ function mergeLearningRecords(
   return changed;
 }
 
+function mergeConnections(
+  localItems: TutorLearnerConnection[],
+  remoteItems: TutorLearnerConnection[]
+): number {
+  const byId = new Map<string, { index: number; item: TutorLearnerConnection }>();
+  for (let i = 0; i < localItems.length; i += 1) {
+    byId.set(localItems[i].id, { index: i, item: localItems[i] });
+  }
+  let changed = 0;
+  for (const remote of remoteItems) {
+    const existing = byId.get(remote.id);
+    if (!existing) {
+      localItems.push(remote);
+      byId.set(remote.id, { index: localItems.length - 1, item: remote });
+      changed += 1;
+      continue;
+    }
+    const local = existing.item;
+    // Once a connection is accepted or declined, never let a stale 'pending' copy revert it.
+    if (local.status !== 'pending' && remote.status === 'pending') {
+      continue;
+    }
+    if (remote.status !== 'pending' && local.status === 'pending') {
+      localItems[existing.index] = { ...local, ...remote };
+      byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
+      changed += 1;
+      continue;
+    }
+    const localTs = Date.parse(local.respondedAt || local.invitedAt || '') || 0;
+    const remoteTs = Date.parse(remote.respondedAt || remote.invitedAt || '') || 0;
+    if (remoteTs > localTs) {
+      localItems[existing.index] = { ...local, ...remote };
+      byId.set(remote.id, { index: existing.index, item: localItems[existing.index] });
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
 /**
  * When SUPABASE_SECRET_KEY is configured and Supabase tables exist, merges remote rows
  * into the local mirror on startup so data persists seamlessly across container restarts
@@ -1474,7 +1513,7 @@ export async function hydrateFromSupabaseIfAvailable(db: DatabaseSchema): Promis
       );
     }
     if (connsRes.data) {
-      mergedCount += mergeById(
+      mergedCount += mergeConnections(
         db.tutorLearnerConnections,
         connsRes.data.map((c) => ({
           id: c.id,
@@ -2444,7 +2483,7 @@ export async function refreshTutorBootstrapDataFromSupabase(
     }
 
     if (connsRes.data) {
-      mergeById(
+      mergeConnections(
         db.tutorLearnerConnections,
         connsRes.data.map((c) => ({
           id: c.id,
@@ -3104,8 +3143,58 @@ export async function upsertLearningRecordToSupabase(
 }
 
 /**
- * Refreshes a learner's learning records from Supabase PostgreSQL so completed tutoring
- * and unlocked examinations reflect immediately across devices and serverless instances.
+ * Immediately persists a tutor-learner connection (booking request, invite, accept, or decline)
+ * to Supabase PostgreSQL with read-back verification so decisions cannot revert.
+ */
+export async function upsertConnectionToSupabase(
+  connection: TutorLearnerConnection,
+  accessToken?: string
+): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
+  if (!isUuid(connection.tutorUserId) || !isUuid(connection.learnerUserId)) {
+    return { ok: true, skipped: true };
+  }
+  const { client } = getWriteClient(accessToken);
+  if (!client) return { ok: true, skipped: true };
+
+  try {
+    const row = toConnectionRow(connection);
+    let { data, error } = await client
+      .from('tutor_learner_connections')
+      .upsert(row, { onConflict: 'id' })
+      .select('id, status, responded_at')
+      .maybeSingle();
+
+    if (error && row.tutorial_id && /foreign key|tutorial_id|23503/i.test(error.message || '')) {
+      const retry = await client
+        .from('tutor_learner_connections')
+        .upsert({ ...row, tutorial_id: null }, { onConflict: 'id' })
+        .select('id, status, responded_at')
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!data) {
+      return { ok: false, error: 'Database did not confirm saving the booking connection.' };
+    }
+    if (data.status !== connection.status) {
+      return { ok: false, error: 'Connection decision was not persisted by the database.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to save connection to database.',
+    };
+  }
+}
+
+/**
+ * Refreshes a learner's connections and learning records from Supabase PostgreSQL so accepted/declined
+ * requests, completed tutoring, and unlocked examinations reflect immediately across devices.
  */
 export async function refreshLearnerLearningRecordsFromSupabase(
   db: DatabaseSchema,
@@ -3116,30 +3205,59 @@ export async function refreshLearnerLearningRecordsFromSupabase(
   if (!adminClient) return false;
 
   try {
-    const { data, error } = await adminClient
-      .from('learning_records')
-      .select('*')
-      .eq('learner_user_id', learnerUserId);
-    if (error || !data) return false;
+    const [connsRes, recsRes] = await Promise.all([
+      adminClient
+        .from('tutor_learner_connections')
+        .select('*')
+        .eq('learner_user_id', learnerUserId),
+      adminClient
+        .from('learning_records')
+        .select('*')
+        .eq('learner_user_id', learnerUserId),
+    ]);
 
-    mergeLearningRecords(
-      db.learningRecords,
-      data.map((r) => ({
-        id: r.id,
-        connectionId: r.connection_id,
-        tutorUserId: r.tutor_user_id,
-        tutorProfileId: r.tutor_profile_id || '',
-        tutorName: r.tutor_name || '',
-        learnerUserId: r.learner_user_id,
-        learnerName: r.learner_name || '',
-        tutorialId: r.tutorial_id || 'general',
-        tutorialTitle: r.tutorial_title || '',
-        status: r.status,
-        completedAt: r.completed_at || undefined,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      }))
-    );
+    if (!connsRes.error && connsRes.data) {
+      mergeConnections(
+        db.tutorLearnerConnections,
+        connsRes.data.map((c) => ({
+          id: c.id,
+          tutorUserId: c.tutor_user_id,
+          tutorProfileId: c.tutor_profile_id,
+          tutorName: c.tutor_name || '',
+          learnerUserId: c.learner_user_id,
+          learnerName: c.learner_name || '',
+          learnerEmail: c.learner_email || '',
+          tutorialId: c.tutorial_id || undefined,
+          tutorialTitle: c.tutorial_title || undefined,
+          initiatedBy: c.initiated_by === 'learner' ? 'learner' : 'tutor',
+          learnerMessage: c.learner_message || undefined,
+          status: c.status,
+          invitedAt: c.invited_at,
+          respondedAt: c.responded_at || undefined,
+        }))
+      );
+    }
+
+    if (!recsRes.error && recsRes.data) {
+      mergeLearningRecords(
+        db.learningRecords,
+        recsRes.data.map((r) => ({
+          id: r.id,
+          connectionId: r.connection_id,
+          tutorUserId: r.tutor_user_id,
+          tutorProfileId: r.tutor_profile_id || '',
+          tutorName: r.tutor_name || '',
+          learnerUserId: r.learner_user_id,
+          learnerName: r.learner_name || '',
+          tutorialId: r.tutorial_id || 'general',
+          tutorialTitle: r.tutorial_title || '',
+          status: r.status,
+          completedAt: r.completed_at || undefined,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }))
+      );
+    }
     return true;
   } catch {
     return false;

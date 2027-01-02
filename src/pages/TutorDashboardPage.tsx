@@ -143,6 +143,7 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   const [inviteTutorialId, setInviteTutorialId] = useState('');
   const [inviting, setInviting] = useState(false);
   const [completingRecordId, setCompletingRecordId] = useState<string | null>(null);
+  const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
 
   // Exam & Certificate Modals
   const [examRecord, setExamRecord] = useState<LearningRecord | null>(null);
@@ -938,11 +939,36 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
   };
 
   const handleRespondBookingRequest = async (id: string, decision: 'accepted' | 'declined') => {
+    if (respondingRequestId === id) return;
+    setRespondingRequestId(id);
     try {
-      await apiRequest(`/api/tutor/learners/requests/${id}/respond`, {
-        method: 'POST',
-        body: JSON.stringify({ decision }),
-      });
+      const res = await apiRequest<{ connection?: TutorLearnerConnection; learningRecord?: LearningRecord | null }>(
+        `/api/tutor/learners/requests/${id}/respond`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ decision }),
+        }
+      );
+      setConnections((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...(res?.connection || {}),
+                status: decision,
+                respondedAt: res?.connection?.respondedAt || new Date().toISOString(),
+              }
+            : c
+        )
+      );
+      if (decision === 'accepted' && res?.learningRecord) {
+        const addedRec = res.learningRecord;
+        setRecords((prev) => (prev.some((r) => r.id === addedRec.id) ? prev : [addedRec, ...prev]));
+        setStats((prev) => ({
+          ...prev,
+          learners: prev.learners + 1,
+        }));
+      }
       toast(
         decision === 'accepted'
           ? 'Learner added to your connected learners!'
@@ -952,6 +978,8 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
       await loadAll();
     } catch (err: any) {
       toast(err?.message || 'Could not update booking request.', 'error');
+    } finally {
+      setRespondingRequestId(null);
     }
   };
 
@@ -1940,15 +1968,24 @@ export function TutorDashboardPage({ initialTab = 'dashboard' }: { initialTab?: 
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
+                          disabled={respondingRequestId === req.id}
                           onClick={() => handleRespondBookingRequest(req.id, 'accepted')}
-                          className="px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1769E8] text-white text-xs font-semibold hover:bg-[#0B47A1] disabled:opacity-70 cursor-pointer"
                         >
-                          Accept Learner
+                          {respondingRequestId === req.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Saving...
+                            </>
+                          ) : (
+                            'Accept Learner'
+                          )}
                         </button>
                         <button
                           type="button"
+                          disabled={respondingRequestId === req.id}
                           onClick={() => handleRespondBookingRequest(req.id, 'declined')}
-                          className="px-4 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-[#4A5A73] text-xs font-semibold hover:bg-[#F8FAFC] cursor-pointer"
+                          className="px-4 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-[#4A5A73] text-xs font-semibold hover:bg-[#F8FAFC] disabled:opacity-60 cursor-pointer"
                         >
                           Decline
                         </button>

@@ -1571,7 +1571,10 @@ app.post('/api/tutor-applications', requireAuth, async (req: AuthedRequest, res:
   const bio = safeText(req.body?.bio, 1200);
   const experience = safeText(req.body?.experience, 300);
   const expertise = safeStringList(req.body?.expertise, 15, 60);
-  const teachingMode = safeText(req.body?.teachingMode, 20) as TeachingMode;
+  const rawTeachingMode = safeText(req.body?.teachingMode, 20) as TeachingMode;
+  const teachingMode: TeachingMode = ['online', 'physical', 'both'].includes(rawTeachingMode)
+    ? rawTeachingMode
+    : 'both';
   const avatarUrl = req.body?.avatarUrl;
 
   const validLevels: EducationLevel[] = ['primary_school', 'secondary_school', 'exam_preparation', 'skills_vocational'];
@@ -1589,12 +1592,8 @@ app.post('/api/tutor-applications', requireAuth, async (req: AuthedRequest, res:
     return;
   }
 
-  if (!fullName || !phone || !whatsappNumber || !location || !bio || expertise.length === 0) {
-    res.status(400).json({ error: 'Please complete all required fields including location and at least one subject or skill.' });
-    return;
-  }
-  if (!['online', 'physical', 'both'].includes(teachingMode)) {
-    res.status(400).json({ error: 'Please choose online, physical, or both lesson types.' });
+  if (!fullName || !phone || !whatsappNumber || !location) {
+    res.status(400).json({ error: 'Please complete all required fields including your name, phone, WhatsApp number, and location.' });
     return;
   }
   if (avatarUrl && !isValidSafeImageUrl(avatarUrl)) {
@@ -1619,7 +1618,7 @@ app.post('/api/tutor-applications', requireAuth, async (req: AuthedRequest, res:
     academicStatus,
     portfolioUrl: portfolioUrlRaw || undefined,
     bio,
-    experience: experience || 'Teaching experience provided upon request',
+    experience,
     expertise,
     teachingMode,
     status: 'approved',

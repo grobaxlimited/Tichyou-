@@ -24,12 +24,11 @@ import type {
   EducationLevel,
   Examination,
   LearningRecord,
-  TeachingMode,
   TutorApplication,
   TutorLearnerConnection,
   TutorProfile,
 } from '../types';
-import { EDUCATION_LEVELS, EXAM_TYPES } from '../lib/locations';
+import { EDUCATION_LEVELS } from '../lib/locations';
 import { LocationSelector } from '../components/ui/LocationSelector';
 import { Avatar, EmptyState, ImageUploadField, StatusText } from '../components/ui/Primitives';
 import { ThemeToggleCard } from '../components/ui/ThemeToggleCard';
@@ -54,13 +53,7 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
     city: '',
     location: '',
     educationLevel: 'secondary_school' as EducationLevel,
-    examTypes: [] as string[],
     academicStatus: 'professional_tutor' as AcademicTutorStatus,
-    portfolioUrl: '',
-    bio: '',
-    experience: '',
-    expertise: '',
-    teachingMode: 'both' as TeachingMode,
   });
   const [submittingApp, setSubmittingApp] = useState(false);
 
@@ -606,7 +599,9 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                     Your application submitted on {formatDate(latestApp.submittedAt)} is awaiting admin approval. You will be notified as soon as it is reviewed.
                   </p>
                   <div className="pt-3 border-t border-[#D8E6FF] text-sm text-[#334155] space-y-1">
-                    <p><strong>Expertise:</strong> {latestApp.expertise.join(', ')}</p>
+                    {latestApp.expertise?.length > 0 && (
+                      <p><strong>Expertise:</strong> {latestApp.expertise.join(', ')}</p>
+                    )}
                     <p><strong>Location:</strong> {latestApp.location}</p>
                     <p><strong>WhatsApp:</strong> {latestApp.whatsappNumber}</p>
                   </div>
@@ -625,7 +620,9 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                     <form onSubmit={handleSubmitApplication} className="mt-6 space-y-4 bg-white border border-[#E2E8F0] rounded-2xl p-6">
                       <div className="rounded-xl bg-[#F1F6FF] border border-[#D8E6FF] p-3.5 text-sm text-[#0B47A1] flex items-start gap-2.5">
                         <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#1769E8]" />
-                        <span>Tutor accounts are approved automatically once submitted, giving you immediate access to your Tutor Dashboard.</span>
+                        <span>
+                          Tutor accounts are approved automatically once submitted. Next, you&apos;ll add your first tutorial with your subjects, exams, and lesson format so learners can find you.
+                        </span>
                       </div>
 
                       <ImageUploadField
@@ -719,117 +716,12 @@ export function ProfilePage({ initialTab = 'overview' }: { initialTab?: ProfileT
                         </div>
                       </div>
 
-                      {/* Conditional: Exam Preparation Checkboxes */}
-                      {(appForm.educationLevel === 'exam_preparation' || appForm.educationLevel === 'secondary_school' || appForm.educationLevel === 'primary_school') && (
-                        <div className="p-4 rounded-2xl bg-[#F5F8FF] border border-[#DCE6F5] space-y-2.5">
-                          <p className="text-xs font-bold text-[#0B47A1]">
-                            Exams You Can Prepare Learners For (select all that apply)
-                          </p>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                            {EXAM_TYPES.map((ex) => {
-                              const checked = appForm.examTypes.includes(ex.name);
-                              return (
-                                <label
-                                  key={ex.id}
-                                  className="flex items-center gap-2 text-xs font-medium text-[#172B4D] bg-white px-3 py-2 rounded-lg border border-[#DCE6F5] cursor-pointer"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      setAppForm((p) => ({
-                                        ...p,
-                                        examTypes: checked
-                                          ? p.examTypes.filter((x) => x !== ex.name)
-                                          : [...p.examTypes, ex.name],
-                                      }))
-                                    }
-                                    className="accent-[#1769E8]"
-                                  />
-                                  <span>{ex.name}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Conditional: Skills Portfolio URL */}
-                      {appForm.educationLevel === 'skills_vocational' && (
-                        <div>
-                          <label className="block text-sm font-semibold text-[#172B4D] mb-1">
-                            Portfolio or Work Sample Link (optional)
-                          </label>
-                          <input
-                            type="url"
-                            placeholder="https://behance.net/yourname or https://github.com/yourname"
-                            value={appForm.portfolioUrl}
-                            onChange={(e) => setAppForm((p) => ({ ...p, portfolioUrl: e.target.value }))}
-                            className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                          />
-                        </div>
-                      )}
-
-                      <div>
-                        <label className="block text-sm font-semibold text-[#172B4D] mb-1">
-                          {appForm.educationLevel === 'skills_vocational'
-                            ? 'Skills You Teach *'
-                            : 'Subjects / Courses You Teach *'}
-                        </label>
-                        <input
-                          required
-                          placeholder={
-                            appForm.educationLevel === 'skills_vocational'
-                              ? 'e.g. Graphic Design, Canva, Photoshop (comma-separated)'
-                              : 'e.g. Mathematics, Physics, Chemistry (comma-separated)'
-                          }
-                          value={appForm.expertise}
-                          onChange={(e) => setAppForm((p) => ({ ...p, expertise: e.target.value }))}
-                          className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-semibold text-[#172B4D] mb-1">Teaching Experience</label>
-                        <input
-                          placeholder="e.g. 5 years teaching secondary school and exam candidates"
-                          value={appForm.experience}
-                          onChange={(e) => setAppForm((p) => ({ ...p, experience: e.target.value }))}
-                          className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-semibold text-[#172B4D] mb-1">Lesson Format *</label>
-                        <select
-                          value={appForm.teachingMode}
-                          onChange={(e) => setAppForm((p) => ({ ...p, teachingMode: e.target.value as TeachingMode }))}
-                          className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm bg-white outline-none focus:border-[#1769E8]"
-                        >
-                          <option value="both">Both online and in-person lessons</option>
-                          <option value="online">Online lessons only</option>
-                          <option value="physical">In-person lessons only</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-semibold text-[#172B4D] mb-1">Short Biography *</label>
-                        <textarea
-                          required
-                          rows={4}
-                          placeholder="Tell learners about your background and how you teach..."
-                          value={appForm.bio}
-                          onChange={(e) => setAppForm((p) => ({ ...p, bio: e.target.value }))}
-                          className="w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm outline-none focus:border-[#1769E8]"
-                        />
-                      </div>
-
                       <button
                         type="submit"
                         disabled={submittingApp}
                         className="w-full py-3 rounded-xl bg-[#1769E8] text-white text-sm font-bold hover:bg-[#0B47A1] transition-colors disabled:opacity-60 cursor-pointer"
                       >
-                        {submittingApp ? 'Submitting...' : 'Submit Application'}
+                        {submittingApp ? 'Activating Account...' : 'Activate Tutor Account'}
                       </button>
                     </form>
                   )}
